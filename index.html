@@ -526,12 +526,13 @@
                 <span class="status-tag" id="romSetIndicator">--</span>
             </div>
             <div id="userRomBlock">
-            <label for="romFolder">Folder（一括選択）:</label>
+            <label for="romFolder" id="romFolderLabel">Folder（一括選択）:</label>
             <div class="sp-row" style="margin-bottom:4px;">
                 <input type="file" id="romFolder" webkitdirectory multiple title="ROM が入ったフォルダを選ぶと、必要なファイルをまとめて自動で読み込みます">
                 <span class="status-tag" id="romStatus">--</span>
             </div>
             <div class="sp-row sp-row-end" style="margin-bottom:4px;">
+                <button type="button" id="romDirBtn" title="ROM が入ったフォルダーを丸ごと読み込みます" hidden>フォルダーを丸ごと選ぶ</button>
                 <button id="clearRomsBtn" title="ブラウザに保存した ROM のみを消去します（ディスク・Library は残ります）">Clear ROMs</button>
             </div>
             <label>ROM files（個別指定も可）:</label>
@@ -718,11 +719,11 @@
                 <span id="recentTitle">Recent files</span>
                 <button type="button" class="recent-close" id="recentCloseBtn" title="Close" aria-label="Close">×</button>
             </div>
+            <button type="button" id="recentPickBtn" class="recent-pick" title="ファイルを選ぶ画面を開く">📁 ほかのファイルを選ぶ…</button>
             <div id="recentList" class="recent-list" role="list" aria-label="History"></div>
             <div id="recentNotice" class="recent-notice" role="status" hidden></div>
             <div class="recent-foot">
-                <button type="button" id="recentPickBtn" title="Open the file chooser">Choose a new file…</button>
-                <button type="button" id="recentClearBtn" title="Clear the whole history of this kind (Library items and files on your PC are not affected)">Clear history</button>
+                <button type="button" id="recentClearBtn" title="Clear the whole history of this kind (Library items and files on your PC are not affected)">履歴を消す</button>
             </div>
         </div>
 
@@ -1122,7 +1123,7 @@
         </table>
         <p>読み込み方法は2通りあります。</p>
         <ul>
-        <li><strong>フォルダ指定</strong> — 「Folder」で上記ファイルが入ったフォルダを選択</li>
+        <li><strong>フォルダ指定</strong> — 「Folder」で上記ファイルが入ったフォルダを選択（スマートフォンでは「ROM ファイル」で複数のファイルをまとめて選ぶか、「フォルダーを丸ごと選ぶ」を押します）</li>
         <li><strong>個別指定</strong> — 各 ROM を1つずつファイル選択</li>
         </ul>
         <p>各行の右端のタグで、その ROM が今どこから来ているかが分かります。</p>
@@ -1161,7 +1162,7 @@
         複数イメージの管理に向いていますが、シンプルに 1 枚を試す場合はこのパネルで OK です。</p>
         <ul>
         <li>ファイル選択で <code>.d77</code> / <code>.2d</code> を読み込み、<strong>Eject</strong> で取り出し</li>
-        <li><strong>最近使ったファイル</strong> — 一度読み込んだファイルは履歴に残り、次に「ファイルを選択」を押すと先に一覧が開きます。行を押すだけで同じファイルを再度セットできます（Drive 0 / 1 で共通の一覧。Library から挿入したものも含まれます）。「Choose a new file…」でファイル選択ダイアログ、「✎」で表示名（メモ）、「×」で 1 件削除、「Clear history」で全消去。↑ / ↓ と Enter でも選べます</li>
+        <li><strong>最近使ったファイル</strong> — 一度読み込んだファイルは履歴に残り、次に「ファイルを選択」を押すと先に一覧が開きます。行を押すだけで同じファイルを再度セットできます（Drive 0 / 1 で共通の一覧。Library から挿入したものも含まれます）。「ほかのファイルを選ぶ…」でファイル選択ダイアログ、「✎」で表示名（メモ）、「×」で 1 件削除、「Clear history」で全消去。↑ / ↓ と Enter でも選べます</li>
         <li>履歴は PC のファイルへの参照と、開いた時点の中身の控えをブラウザ内に保存します（ディスク・テープそれぞれ 100 件まで。テープの WAV は中身を控えません）。参照を保持できるブラウザでは履歴から開くたびに PC の最新のファイルを読み直し（権限の確認が出ることがあります）、読み直せないときは開いた時点の控えが残っていればそこから復元します。<strong>履歴の中身は BASIC からの書き込みで更新されず、PC のファイルへ書き戻されることもありません</strong></li>
         <li><strong>Clear Disk Cache</strong> ボタンは、ブラウザにキャッシュしたディスクイメージ・ファイル参照と、最近使ったファイルの履歴（ディスク・テープ）を消去します。ドライブのディスクも取り出され、未保存の変更は失われます（ROM と Library は残ります）</li>
         <li><code>SAVE "0:NAME"</code> / <code>SAVEM</code> で書き込まれた内容はブラウザ内にのみ反映されます（改造版では、PC のファイルへの参照を持たないドライブなら履歴の控えにも残り、次に開いたときも続きから使えます）。PC へ書き出すのは <strong>Save</strong> ボタン（<code>.d77</code>。Library の項目は <strong>Exp</strong>）を押したときだけです。</li>
@@ -2548,6 +2549,7 @@ async function recentRecord({ slotKind, fileName, size, slot, handle = null, dat
 // そのまま開くか履歴を出すかを決めるために持つ（読み込み中なら待つ）。
 const _recentCounts = { disk: 0, tape: 0 };
 let _recentCountsPromise = null;
+let _recentCountsKnown = false;
 function recentCount(slotKind) { return _recentCounts[slotKind] || 0; }
 async function recentRefreshCounts() {
     _recentCountsPromise = (async () => {
@@ -2561,6 +2563,7 @@ async function recentRefreshCounts() {
                     req.onerror   = () => reject(req.error);
                 });
             }
+            _recentCountsKnown = true;
         } catch (e) { console.warn('recentRefreshCounts failed:', e); }
     })();
     return _recentCountsPromise;
@@ -3084,8 +3087,41 @@ document.querySelectorAll('select.rom-src').forEach((sel) => {
     });
 });
 
-romFolderInput.addEventListener('change', async (e) => {
-    const files = e.target.files;
+// スマホのファイル選択。フォルダーを選ぶ方式では、中のファイルが灰色になって
+// 選べず、上の階層へも移りにくい。拡張子での絞り込みも、iOS では .d77 や .rom の
+// ような種類を知らないファイルを灰色にするので、どちらも使わない。
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const IS_PHONE = IS_IOS || /Android/.test(navigator.userAgent);
+if (IS_PHONE) {
+    for (const input of document.querySelectorAll('input[type="file"]')) {
+        // iOS: これを書くと、写真かファイルかを聞かずに「ファイル」が開き、どのファイルも選べる
+        if (IS_IOS) input.accept = 'application/octet-stream';
+        else input.removeAttribute('accept');
+    }
+    const canPickFolder = 'webkitdirectory' in romFolderInput;
+    romFolderInput.webkitdirectory = false;
+    romFolderInput.removeAttribute('webkitdirectory');
+    romFolderInput.title = 'ROM のファイルをまとめて選べます（名前で見分けます）';
+    document.getElementById('romFolderLabel').textContent = 'ROM ファイル（まとめて選べます）:';
+    diskFileInput0.multiple = diskFileInput1.multiple = true;
+    const dirBtn = document.getElementById('romDirBtn');
+    dirBtn.hidden = !canPickFolder;
+    // フォルダー用の入力は別に持つ（選び終わるまで webkitdirectory を保つ必要がある）
+    const dirInput = document.createElement('input');
+    dirInput.type = 'file';
+    dirInput.id = 'romDirInput';
+    dirInput.hidden = true;
+    dirInput.multiple = true;
+    dirInput.webkitdirectory = true;
+    dirBtn.after(dirInput);
+    dirInput.addEventListener('change', loadRomFiles);
+    dirBtn.addEventListener('click', () => { dirInput.value = ''; dirInput.click(); });
+}
+
+async function loadRomFiles(e) {
+    const files = [...e.target.files];
+    if (!files.length) return;
     const loadedSlots = [];
     for (const file of files) {
         const name = file.name.toLowerCase();
@@ -3108,9 +3144,14 @@ romFolderInput.addEventListener('change', async (e) => {
         romStatusEl.classList.add('loaded');
         // 読み込んだスロットは「自分の ROM」に切り替える
         await markSlotsAsUser(loadedSlots);
+    } else {
+        alert(files.some((f) => /\.(d77|2d|t77)$/i.test(f.name))
+            ? 'ここは本体の ROM を読み込む欄です。\nゲームのディスクは、下の「Disk Images」の Drive 0 で選んでください。'
+            : 'ROM が見つかりませんでした。\nFBASIC30.ROM のような決まった名前のファイルを選んでください。');
     }
     if (typeof updatePowerReadiness === 'function') updatePowerReadiness();
-});
+}
+romFolderInput.addEventListener('change', loadRomFiles);
 
 // =========================================================================
 // ROM Loading - Individual
@@ -3162,7 +3203,7 @@ function setupIndividualROM(input, loaderFn, statusEl, slot) {
             try {
                 [handle] = await window.showOpenFilePicker({
                     id: 'rom-files',               // share the last-used folder across all slots
-                    types: [{
+                    types: IS_PHONE ? undefined : [{
                         description: expectedName, // shown in the dialog's type dropdown
                         accept: { 'application/octet-stream': ['.rom', '.bin'] },
                     }],
@@ -3509,7 +3550,7 @@ const _diskModified = [false, false];
 async function pickDiskHandle() {
     const [handle] = await window.showOpenFilePicker({
         id: 'disk-files',   // 前に開いたフォルダーから始める
-        types: [{
+        types: IS_PHONE ? undefined : [{
             description: 'Disk Image',
             accept: { 'application/octet-stream': ['.d77', '.D77', '.2d', '.2D'] },
         }],
@@ -3735,6 +3776,29 @@ async function pickDiskViaFsApi(driveNum) {
     }
 }
 
+// まとめて選んだディスク: 名前の順に Drive 0 と Drive 1 へ入れ、残りは履歴に置く
+async function mountSeveralDisks(files) {
+    files.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+    const failed = [];
+    let drive = 0;
+    const later = [];
+    for (const file of files) {
+        const data = await file.arrayBuffer();
+        if (!/\.(d77|2d|hfe)$/i.test(file.name)) { failed.push(file.name); continue; }
+        if (drive > 1) { later.push([file, data]); continue; }
+        if (!(await confirmReplaceDisk(drive))) return;
+        if (!(await mountDiskImage(drive, file.name, data))) { failed.push(file.name); continue; }
+        _diskRecentId[drive] = await recentRecord({ slotKind: 'disk', fileName: file.name, size: data.byteLength,
+                                                    slot: `drive${drive}`, data }) ?? null;
+        drive++;
+    }
+    for (const [file, data] of later) {
+        await recentRecord({ slotKind: 'disk', fileName: file.name, size: data.byteLength, slot: null, data });
+    }
+    if (failed.length) alert('ディスクとして読めなかったファイル\n' + failed.join('\n'));
+    else if (later.length) alert('3 枚目からは「ファイルを選択」の一覧に入れました。');
+}
+
 // Drive 0 / 1 の「ファイルを選択」: 履歴があればポップオーバーを出し、無ければ
 // ダイアログ（対応ブラウザは showOpenFilePicker、それ以外は通常の
 // ダイアログ）を開く。
@@ -3747,6 +3811,7 @@ function setupDiskInput(fileInput, statusEl, driveNum) {
     };
     fileInput.addEventListener('click', async (e) => {
         if (recentIsBypassed(fileInput)) return;       // 通常のダイアログをそのまま開く
+        if (!HAS_FS_API && _recentCountsKnown && recentCount('disk') === 0) return;
         e.preventDefault();
         if (recentIsOpenFor(fileInput)) { closeRecentPopover(); return; }
         await recentCountsReady();
@@ -3761,8 +3826,10 @@ function setupDiskInput(fileInput, statusEl, driveNum) {
     if (!HAS_FS_API) {
         // Firefox / Safari: no handle — the image data is kept only in the history.
         fileInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
+            const files = [...e.target.files];
+            const file = files[0];
             if (!file) return;
+            if (files.length > 1) { await mountSeveralDisks(files); fileInput.value = ''; return; }
             try {
                 const data = await file.arrayBuffer();
                 if (!(await confirmReplaceDisk(driveNum))) { fileInput.value = ''; return; }
@@ -3978,7 +4045,7 @@ async function openRecentItem(it, slot) {
     // 4. 再選択: ポップオーバーは開いたまま案内し、「新しいファイルを選ぶ…」で
     //    ダイアログを開いてもらう。
     recentMarkRow(it.id, 'is-missing');
-    recentSetNotice(`"${it.fileName}" cannot be opened${fallbackNote ? ' ' + fallbackNote : ''}. Press "Choose a new file…" to select the file again.`);
+    recentSetNotice(`"${it.fileName}" cannot be opened${fallbackNote ? ' ' + fallbackNote : ''}. 「ほかのファイルを選ぶ」で選び直してください。`);
     const pickBtn = document.getElementById('recentPickBtn');
     if (pickBtn) pickBtn.focus();
 }
@@ -4255,7 +4322,7 @@ async function recordTapeRecent(fileName, data, handle = null) {
 
 async function pickTapeHandle() {
     const [handle] = await window.showOpenFilePicker({
-        types: [{
+        types: IS_PHONE ? undefined : [{
             description: 'Tape Image',
             accept: { 'application/octet-stream': ['.t77', '.T77'], 'audio/wav': ['.wav', '.WAV'] },
         }],

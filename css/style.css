@@ -4203,6 +4203,7 @@ body {
     min-height: 24px;
     font-size: 0.9em;
 }
+.side-panel .recent-pick { display: block; width: calc(100% - 12px); margin: 6px; min-height: 44px; font-size: 1.1em; font-weight: 700; }
 .recent-foot {
     display: flex;
     flex-wrap: wrap;
