@@ -344,6 +344,10 @@ API void w98_reset(void) {
 
 /* The text of the screen: 80 x 25 words, characters in the machine's codes. */
 API const UINT8 *w98_text(void) { return mem + 0xa0000; }
+/* The memory, for looking at values and holding them: the first 640 KB, and what lies above 1 MB. */
+API UINT8 *w98_ram(void) { return mem; }
+API UINT8 *w98_ext(void) { return CPU_EXTMEM; }
+API UINT32 w98_ext_size(void) { return CPU_EXTMEM ? (UINT32)CPU_EXTMEMSIZE : 0; }
 
 /* Take the DIP and memory switches, as the setup menu left them, into the settings. */
 API void w98_switches(void) { pccore_cfgupdate(); }

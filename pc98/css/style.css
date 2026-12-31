@@ -172,3 +172,12 @@ dialog.ask { max-width: min(360px, 88vw); padding: 16px; border-radius: 12px; bo
 dialog.ask::backdrop { background: #000a; } dialog.ask p { margin: 0 0 14px; } dialog.ask .buttons { display: flex; gap: 8px; margin: 0; } dialog.ask button { flex: 1; padding: 10px; }
 #wake { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; background: #000b; touch-action: none; user-select: none; -webkit-user-select: none; }
 #wake[hidden] { display: none; } #wake p { margin: 0; } #wake b { font-size: 22px; padding: 16px 28px; border-radius: 12px; background: var(--accent); color: #15181c; } #wake button { padding: 10px 16px; font-size: 14px; }
+/* Cheats: the bar stays with the picture while a place is looked for */
+#cheat-bar { display: flex; align-items: center; gap: 5px; padding: 6px 8px; background: var(--panel); width: 100%; }
+#cheat-bar b { flex: 1 1 auto; font-size: 12px; color: var(--accent); white-space: nowrap; } #cheat-bar button { flex: 0 1 auto; min-height: 40px; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
+#screen:has(#cheat-bar:not([hidden])) { flex-direction: column; } #screen:has(#cheat-bar:not([hidden])) #lamps, #screen:has(#cheat-bar:not([hidden])) #toast { bottom: 58px; }
+.item.cheat label span { overflow-wrap: anywhere; } .item.found { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; } .item.found button { min-height: 38px; padding: 4px 12px; font-size: 14px; }
+dialog.ask { width: 360px; max-height: 88dvh; overflow: auto; } dialog.ask label { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; } dialog.ask label[hidden] { display: none; }
+dialog.ask input, dialog.ask select { background: var(--key); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 16px; width: 62%; min-width: 0; } dialog.ask summary { min-height: 40px; line-height: 40px; } dialog.ask .wrong { color: var(--accent); }
+dialog.ask .hint { color: var(--dim); font-size: 13px; }
+@media (min-width: 760px), (orientation: landscape) and (max-height: 600px) { #cheat-bar { position: absolute; z-index: 3; bottom: 0; left: 0; background: #22252bd0; padding: 4px; } #cheat-bar button { min-height: 34px; padding: 2px 6px; font-size: 12px; } }

@@ -6,6 +6,7 @@ import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, w
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
 import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
+import { Cheats, Search, MODES, KINDS, knownCheats, topOf, readValue, writeValue } from './cheats.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
 
@@ -18,7 +19,7 @@ const el = (tag, text = '', props = {}) => Object.assign(document.createElement(
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
-    midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {},
+    midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
     rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
@@ -175,12 +176,13 @@ async function loadDisk(m, id, pages, size) {
 }
 const putIn = (m, kind, drive, id) => { if (kind === 'fdd') m.setFdd(drive, id); else if (kind === 'hdd') m.setHdd(drive, id); else m.setCd(id); };
 /** How long the first tune of this game needs a slow machine: 0 for nearly all. */
-async function knownOpening() {
+async function firstDisk() {
     const id = settings.drives.fdd[0], d = id && await store.get('disks', id);
-    if (!d) return 0;
+    if (!d) return null;
     const image = await store.get('images', id);
-    return openingFor(d.name, image ? bootSum(new Uint8Array(await image.slice(0, 4096).arrayBuffer()), /\.(d88|88d|d98|98d)$/i.test(d.file)) : 0);
+    return { name: d.name, sum: image ? bootSum(new Uint8Array(await image.slice(0, 4096).arrayBuffer()), /\.(d88|88d|d98|98d)$/i.test(d.file)) : 0 };
 }
+async function knownOpening() { const d = await firstDisk(); return d ? openingFor(d.name, d.sum) : 0; }
 /** Switch on with what is in the drives. */
 async function boot(help = false) {
     await findGame();
@@ -204,6 +206,7 @@ async function boot(help = false) {
     m.reset(openingOf(options, opening));
     played = game;
     playedBefore = stateGame(game);
+    await gameCheats(false);
     keepLastAuto(other);
     since = Date.now();
     setupMenu(help ? m : null);
@@ -405,6 +408,7 @@ function loop(now) {
             const late = performance.now() - begin > 30;
             const lastOne = owed < one || late;
             machine.frame(lastOne);
+            cheats.apply(machine);
             if (setup) setupFrame();
             loading--;
             keys.frame();
@@ -788,7 +792,7 @@ function busyWith(text) { busy = !!text; if (text) toast(text, 60000); else $('t
 
 function snapshot() {
     const s = machine.save();
-    return { ...s, game: nowPlayed(), setup: machine.setup, options, midi: sound.midi.take(), time: Date.now() };
+    return { ...s, game: nowPlayed(), setup: machine.setup, options, midi: sound.midi.take(), cheating: cheats.awake, time: Date.now() };
 }
 async function writeState(slot, quickly) {
     const s = snapshot(), key = [stateGame(s.game), slot], from = since;
@@ -835,6 +839,7 @@ async function putState(s) {
     // what is not part of the machine stays as it is chosen now
     options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload, opening: options.opening, mix: options.mix };
     applyMix();
+    await gameCheats(s.cheating !== false);
     saveSettings();
     rewind.clear();
     diskChanged();
@@ -890,6 +895,184 @@ function moveMouse(dt) {
     if (x || y) sendMouse(x * v, y * v);
 }
 
+// ---- cheats
+
+const cheats = new Cheats();
+let search = null, cheatOf = null, cheatTimer = 0;       // cheatOf: the game whose cheats are loaded
+const cheatKey = () => (game ? game.plain || game.id : '');
+/** The cheats of the game in the drives. awake: false after a start, true after a state, undefined = as it is. */
+async function gameCheats(awake) {
+    const key = cheatKey(), own = settings.cheats[key] || { on: [], list: [] };
+    if (key !== cheatOf || awake !== undefined) {
+        const d = await firstDisk(), known = knownCheats(d ? d.name : '', d ? d.sum : 0);
+        cheats.set([...known.map((c) => ({ ...c, on: own.on.includes(c.id) })), ...own.list.map((c) => ({ ...c }))]);
+        if (key !== cheatOf || awake === false) endSearch();
+        cheatOf = key;
+    }
+    if (awake !== undefined) {
+        cheats.awake = awake || !cheats.list.some((c) => !c.max);
+        if (!awake && cheats.list.some((c) => !c.max && c.on)) toast('探したチートは休ませています。ゲームが始まったら「チート」で効かせてください', 5000);
+        if (!$('sheet').hidden && sheetPage === 'cheat') showCheats();
+    }
+}
+function keepCheats() {
+    settings.cheats = { ...settings.cheats, [cheatKey()]: { on: cheats.list.filter((c) => c.max && c.on).map((c) => c.id), list: cheats.list.filter((c) => !c.max) } };
+    saveSettings();
+}
+function switchCheats() {
+    if (!cheats.list.length) { toast('このゲームのチートは、まだありません'); return; }
+    if (cheats.off || !cheats.awake) { cheats.off = false; cheats.awake = true; } else cheats.off = true;
+    toast(cheats.off ? 'チート 切' : 'チート 入');
+    refresh();
+}
+const shown = (c) => (machine && running ? Math.max(0, readValue(machine, c)).toLocaleString() : '－');
+function showCheats() {
+    $('cheat-game').textContent = game ? `「${game.title}」のチートです。` : 'ディスクを入れて起動すると使えます。';
+    $('cheat-on').checked = !cheats.off;
+    $('cheat-asleep').hidden = cheats.awake || cheats.off || !cheats.list.some((c) => !c.max && c.on);
+    $('cheat-list').replaceChildren(...cheats.list.map((c) => {
+        const row = el('div', '', { className: 'item cheat' }), label = el('label'), box = el('input', '', { type: 'checkbox', checked: !!c.on });
+        box.onchange = () => {
+            c.on = box.checked;
+            if (c.on) { cheats.off = false; if (!c.max && running) cheats.awake = true; }
+            keepCheats();
+            showCheats();
+        };
+        label.append(box, el('span', c.name));
+        row.append(label);
+        if (c.max) return row;
+        const p = el('p'), now = el('small', '', { className: 'cheat-now' });
+        now.cheat = c;
+        now.before = `${c.mode === 'times' ? `増えた分を${c.times}倍` : c.mode === 'hold' ? `${c.value.toLocaleString()} で固定` : MODES.floor}　今の値：`;
+        p.append(now);
+        const b = el('div', '', { className: 'buttons' });
+        b.append(button('変える', () => editCheat(c, false)), button('消す', async () => {
+            if (!await ask(`「${c.name}」のチートを消しますか？`)) return;
+            cheats.set(cheats.list.filter((x) => x !== c));
+            keepCheats();
+            showCheats();
+        }));
+        row.append(p, b);
+        return row;
+    }));
+    showSearch();
+    freshValues();
+    clearInterval(cheatTimer);
+    cheatTimer = setInterval(() => { if ($('sheet').hidden || sheetPage !== 'cheat') { clearInterval(cheatTimer); return; } freshValues(); }, 500);
+}
+function freshValues() { for (const n of document.querySelectorAll('.cheat-now')) n.textContent = n.before + shown(n.cheat); }
+
+function showSearch() {
+    $('cheat-start').hidden = !!search;
+    $('cheat-search').hidden = $('cheat-bar').hidden = !search;
+    if (!search) return;
+    const n = search.count, few = search.list && n <= 40;
+    $('cheat-count').textContent = few ? `あと${n}か所` : search.list ? `${n.toLocaleString()}か所` : 'さがし中';
+    $('cheat-help').textContent = !search.list ? '今の様子を覚えました。メニューを閉じてゲームを進め、ゲージが減ったり増えたりしたら、画面のすぐ下のボタンで教えてください。'
+        : !n ? '見つかりませんでした。「1つ前に戻す」か、数を変えて探し直してください。見えている数と、中の数が違うゲームもあります。'
+            : few ? '少なくなりました。今の値がゲームの表示と合うものを選んでください。いくつもある時は、もう少し絞るか、上から順に試してください。'
+                : 'メニューを閉じてゲームを進め、数が変わったら、画面のすぐ下のボタンで教えてください。40か所以下になると、ここに一覧が出ます。';
+    $('cheat-undo').disabled = !search.before;
+    $('cheat-found').replaceChildren(...(few ? search.some().map((c) => {
+        const row = el('div', '', { className: 'item found' }), now = el('span', '', { className: 'cheat-now' });
+        now.cheat = c;
+        now.before = '今の値：';
+        row.append(now, button('これを使う', () => editCheat(c, true)));
+        return row;
+    }) : []));
+    freshValues();
+}
+async function showFound() { openSheet('cheat'); await pages.cheat(); $('cheat-search').scrollIntoView(); }
+function endSearch() { search = null; showSearch(); }
+async function startSearch(number) {
+    if (!running || !machine) { toast('先にゲームを起動してください'); return; }
+    search = new Search(machine, number);
+    search.machine = machine;
+    showSearch();
+    if (!search.count) return;
+    if (!search.list || search.count > 40) { closeSheet(); toast('ゲームを進めて、数が変わったら下のボタンで教えてください', 4000); }
+}
+async function narrow(op) {
+    if (op === 'list') { showFound(); return; }
+    if (!search || !machine) return;
+    if (op === 'number') {
+        const n = await askNumber('今、画面に出ている数を入れてください');
+        if (n === null || !search) return;
+        search.byNumber(machine, n);
+    } else search.byChange(machine, op);
+    showSearch();
+    if (search.list && search.count <= 40 && $('sheet').hidden) { if (search.count) showFound(); else toast('見つかりませんでした。「一覧」から1つ前に戻せます', 4000); }
+}
+/** A form over the page. `fill` puts the fields in and returns what gives the answer, or a text that says what is wrong. */
+function form(title, yes, fill) {
+    return new Promise((done) => {
+        asking = true;
+        const box = el('dialog', '', { className: 'ask' }), f = el('form', '', { noValidate: true }), b = el('div', '', { className: 'buttons' });
+        const end = (v) => { asking = false; box.close(); box.remove(); sound.start().catch(() => {}); done(v); };
+        f.append(el('p', title));
+        const answer = fill(f);
+        const wrong = el('p', '', { className: 'wrong', hidden: true });
+        b.append(el('button', 'やめる', { type: 'button', onclick: () => end(null) }), el('button', yes, { className: 'on' }));
+        f.append(wrong, b);
+        f.onsubmit = (e) => { e.preventDefault(); const v = answer(); if (typeof v === 'string') { wrong.textContent = v; wrong.hidden = false; } else end(v); };
+        box.append(f);
+        box.oncancel = (e) => { e.preventDefault(); end(null); };
+        document.body.append(box);
+        box.showModal();
+    });
+}
+const numberField = (value, step = '1') => el('input', '', { type: 'number', inputMode: step === '1' ? 'numeric' : 'decimal', min: '0', step, value });
+const field = (text, input) => { const l = el('label', text); l.append(input); return l; };
+const whole = (i) => (i.value !== '' && +i.value >= 0 && Number.isFinite(+i.value) ? Math.floor(+i.value) : null);
+const askNumber = (text) => form(text, '絞る', (f) => { const i = numberField(''); f.append(field('数', i)); return () => { const v = whole(i); return v === null || v > 99999999 ? '0以上の数を入れてください' : v; }; });
+/** What to do with a place that was found, or with a cheat there is. */
+async function editCheat(c, fresh) {
+    const now = machine ? Math.max(0, readValue(machine, c)) : c.value || 0;
+    const made = await form(fresh ? `この場所の今の値は ${now.toLocaleString()} です。どうしますか？` : `「${c.name}」を変える`, fresh ? '使う' : '決定', (f) => {
+        const list = el('datalist', '', { id: 'cheat-names' });
+        list.append(...['HP', 'MP', 'お金', '経験値', '残り人数', '時間'].map((value) => el('option', '', { value })));
+        const name = el('input', '', { type: 'text', value: c.name || '', placeholder: '例 お金', maxLength: 30 });
+        name.setAttribute('list', 'cheat-names');
+        const mode = el('select'), value = numberField(c.value ?? now), times = numberField(c.times ?? 2, '0.5');
+        mode.append(...Object.entries(MODES).map(([v, t]) => el('option', t, { value: v })), ...(fresh || running ? [el('option', '今だけ書き換える', { value: 'once' })] : []));
+        mode.value = c.mode || 'floor';
+        const size = el('select'), kind = c.kind || 'int';
+        for (const n of kind === 'int' ? [1, 2, 4] : [1, 2, 3, 4]) size.append(el('option', `${n}バイト（${topOf(kind, n).toLocaleString()}まで）`, { value: n }));
+        const limit = (n) => (kind !== 'int' ? topOf(kind, n) : { 1: 255, 2: 32767, 4: 9999999 }[n]);
+        // A number that grows needs more room than it shows now: take the next byte when nothing is in it.
+        const wide = fresh && kind === 'int' && c.size === 1 && readValue(machine, { ...c, size: 2 }) === now ? 2 : c.size;
+        size.value = wide;
+        const top = numberField(c.top ?? Math.max(limit(wide), now));
+        size.onchange = () => { top.value = limit(+size.value); };
+        const rows = { value: field('数', value), times: field('倍率', times), top: field('ここまで増やす', top) };
+        const more = el('details');
+        more.append(el('summary', '詳しい設定'), field('数の大きさ', size), rows.top, el('p', `数の形：${KINDS[kind]}`, { className: 'hint' }));
+        const look = () => { rows.value.hidden = !['hold', 'once'].includes(mode.value); rows.times.hidden = rows.top.hidden = mode.value !== 'times'; };
+        mode.onchange = () => { look(); if (fresh && mode.value !== 'times') size.value = c.size; else if (fresh) size.value = wide; };
+        look();
+        if (mode.value !== 'times' && fresh) size.value = c.size;
+        f.append(field('名前', name), list, field('すること', mode), rows.value, rows.times, more);
+        return () => {
+            const n = +size.value, v = whole(value), t = +times.value;
+            if (!rows.value.hidden && (v === null || v > topOf(kind, n))) return `数は 0 から ${topOf(kind, n).toLocaleString()} までです`;
+            if (mode.value === 'times' && !(t > 0 && t <= 1000)) return '倍率は 1000 までの数を入れてください';
+            return { at: c.at, kind, size: n, name: name.value.trim() || c.name || '名前なし', mode: mode.value, value: v ?? now, times: t, top: Math.min(whole(top) ?? limit(n), topOf(kind, n)) };
+        };
+    });
+    if (!made) return;
+    if (made.mode === 'once') { writeValue(machine, made, made.value); toast(`${made.value.toLocaleString()} に書き換えました`); freshValues(); return; }
+    if (fresh) { made.on = true; cheats.set([...cheats.list, made]); cheats.off = false; cheats.awake = true; toast(`「${made.name}」を入れました。続けて別の数も探せます`, 4000); } else cheats.set(cheats.list.map((x) => (x === c ? { ...made, on: c.on } : x)));
+    keepCheats();
+    showCheats();
+}
+$('cheat-on').onchange = () => { cheats.off = !$('cheat-on').checked; showCheats(); };
+$('cheat-wake').onclick = () => { cheats.awake = true; showCheats(); toast('チートを効かせました'); };
+$('cheat-by-number').onclick = () => { const v = whole($('cheat-number')); if (v === null || v > 99999999) { toast('数を入れてください'); return; } $('cheat-number').value = ''; startSearch(v); };
+$('cheat-by-gauge').onclick = () => startSearch(null);
+$('cheat-undo').onclick = () => { search.undo(); showSearch(); };
+$('cheat-stop').onclick = endSearch;
+for (const b of document.querySelectorAll('[data-narrow]')) b.onclick = () => narrow(b.dataset.narrow).catch((e) => failed('絞れませんでした', e));
+
 function command(name, on, source) {
     if (name === 'rewind') { holdRewind(source, on); return; }
     if (name === 'fast') { if (on) fastBy.add(source); else fastBy.delete(source); banner(); return; }
@@ -901,6 +1084,7 @@ function command(name, on, source) {
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
     else if (name === 'pause') setPaused(!paused);
+    else if (name === 'cheat') switchCheats();
     else if (name === 'mouse') {
         setMode(settings.mousing ? beforeMouse ?? (matchMedia('(pointer: coarse)').matches ? 'pad' : '') : 'mouse');
         rememberMode(); look(); fillSettings();
@@ -1092,6 +1276,7 @@ const pages = {
     disks: showDisks, states: showStates, play: fillSettings,
     machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showRoms(); },
     midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind === 'mt32' || f.kind === 'sc55'); },
+    cheat: async () => { if (!running) await findGame(); await gameCheats(); showCheats(); },
     about: async () => {
         if (!navigator.storage || !navigator.storage.estimate) return;
         const { usage, quota } = await navigator.storage.estimate();
@@ -1527,4 +1712,4 @@ findGame().then(async () => {
 }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
 wanted = new URLSearchParams(location.search).get('debug') || '';
-if (wanted) window.web98 = { get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };
+if (wanted) window.web98 = { command, cheats, get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

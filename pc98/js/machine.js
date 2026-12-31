@@ -132,6 +132,7 @@ export class Machine {
         this.mod._w98_volumes();
     }
     reset(opening = null) {
+        this.jumps = (this.jumps || 0) + 1;      // what was in the memory is another now
         this._openingEnds();
         this.held.clear();
         this.mod._w98_reset();
@@ -325,6 +326,7 @@ export class Machine {
     load(state) {
         if (state.version !== STATE_VERSION) throw new Error('state: other version');
         this._openingEnds();
+        this.jumps = (this.jumps || 0) + 1;
         for (const d of state.disks) if (!this.disks.has(d.id)) throw new Error('state: disk missing: ' + d.name);
         const { mod } = this;
         const put = () => {

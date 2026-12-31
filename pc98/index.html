@@ -27,6 +27,7 @@
       <button id="again" hidden>前回のディスクで起動</button>
       <button id="boot">ディスクを選んで始める</button>
     </div>
+    <div id="cheat-bar" hidden><b id="cheat-count"></b><button data-narrow="down">減った</button><button data-narrow="up">増えた</button><button data-narrow="same">同じ</button><button data-narrow="number">今の数</button><button data-narrow="list">一覧</button></div>
     <div id="trouble" hidden></div>
     <div id="banner" hidden></div>
     <div id="toast" role="status" hidden></div>
@@ -58,7 +59,7 @@
   <section id="sheet" hidden aria-label="メニュー">
     <header>
       <nav id="tabs">
-        <button data-tab="disks">ディスク</button><button data-tab="states">セーブ</button><button data-tab="play">操作</button><button data-tab="machine">本体</button><button data-tab="midi">音</button><button data-tab="about">説明</button>
+        <button data-tab="disks">ディスク</button><button data-tab="states">セーブ</button><button data-tab="play">操作</button><button data-tab="machine">本体</button><button data-tab="midi">音</button><button data-tab="cheat">チート</button><button data-tab="about">説明</button>
       </nav>
       <button id="sheet-close" aria-label="閉じる">✕</button>
     </header>
@@ -184,6 +185,27 @@
       <p class="hint">ゲーム側の音楽の設定も、MIDI（MPU-PC98II、MT-32、GSなど）に切り替えてください。</p>
     </div>
 
+    <div data-page="cheat" hidden>
+      <p class="hint" id="cheat-game"></p>
+      <label><input type="checkbox" id="cheat-on"> チートを効かせる</label>
+      <p class="hint" id="cheat-asleep" hidden>自分で探したチートは、起動の邪魔をしないように休ませています。ゲームが始まったら <button id="cheat-wake">今から効かせる</button></p>
+      <div id="cheat-list"></div>
+      <h2>新しく探す</h2>
+      <div id="cheat-start">
+        <p class="hint">HP、お金、経験値、残り人数などの場所を探して、減らないようにしたり、もらえる分を何倍かにしたりできます。ディスクは書き換えません。</p>
+        <label>画面に出ている数 <input type="number" id="cheat-number" inputmode="numeric" min="0" step="1" placeholder="例 120"></label>
+        <div class="buttons"><button class="primary" id="cheat-by-number">この数で探す</button><button id="cheat-by-gauge">数がわからない（ゲージなど）</button></div>
+      </div>
+      <div id="cheat-search" hidden>
+        <p id="cheat-help"></p>
+        <div class="buttons"><button data-narrow="down">減った</button><button data-narrow="up">増えた</button><button data-narrow="same">同じ</button><button data-narrow="other">変わった</button><button data-narrow="number">今の数を入れる</button></div>
+        <div class="buttons"><button id="cheat-undo">1つ前に戻す</button><button id="cheat-stop">探すのをやめる</button></div>
+        <div id="cheat-found"></div>
+      </div>
+      <p class="hint">「増えた分を倍にする」は、敵を倒してもらう経験値やお金に使えます。ゲームの中でセーブデータを読む時は、増えたと数えてしまうので、先に「チートを効かせる」を切ってください。ステートロードと巻き戻しは、切らなくて大丈夫です。</p>
+      <p class="hint">穴に落ちるなど、体力と関係なくやられる所は防げません。入れる前にセーブしておくと安心です。チートはゲームごとに覚えます。</p>
+    </div>
+
     <div data-page="about" hidden>
       <h2>はじめに</h2>
       <ol>
@@ -191,6 +213,7 @@
         <li>FD1（またはHD1）を押すと、ディスクが入って起動します。</li>
         <li>ホーム画面に追加すると、アプリのように全画面で使えます。</li>
       </ol>
+      <p>「チート」では、体力が減らないようにしたり、もらえるお金や経験値を何倍かにしたりできます。入・切は「操作」でパッドのボタンにも割り当てられます。</p>
       <p>ゲーム内のセーブは自動で端末に残ります。Safariの履歴とWebサイトデータを消すと、入れたファイルとセーブも消えます。大事なディスクは「ディスク」の「書き出す」で保存してください。</p>
       <p>ゲーム、BIOS、音源のROMは入っていません。ご自分が持っているものだけを使ってください。</p>
       <h2>クレジット</h2>
