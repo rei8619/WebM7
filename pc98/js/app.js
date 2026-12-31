@@ -34,10 +34,10 @@ function toast(text, ms = 2500) {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms);
 }
-function failed(what, e) {
+function failed(what, e, room = '') {
     console.error(what, e);
     const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message));
-    toast(full ? '端末の空き容量が足りません' : `${what}（${(e && e.message) || e}）`, 6000);
+    toast(full ? `端末の空き容量が足りません。${room}` : `${what}（${(e && e.message) || e}）`, 6000);
 }
 const time = (t) => new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const bytesText = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
@@ -63,13 +63,24 @@ let game = null;                            // { id, title } of the disk that it
 /** The name without what tells one disk of a game from another. */
 const plainTitle = (name) => name.normalize('NFKC').toLowerCase().replace(/\.\w+$/, '')
     .replace(/[\s_\-(\[（【]*(disk|disc|ディスク|fd|side)?[\s_\-.]*([0-9]{1,2}|[a-h])?[\s)\]）】]*(of\s*\d+)?[)\]）】\s]*$/u, '').trim();
+/** The same for the states. A number alone may be a sequel, so it stays: other games never share their places. */
+function setTitle(name) {
+    let t = name.normalize('NFKC').toLowerCase().replace(/\.\w+$/, '').replace(/_/g, ' ').trim(), before;
+    do {
+        before = t;
+        t = t.replace(/\s*[([【](?:[^)\]】]*(?:disk|disc|ディスク)[^)\]】]*|(?:side|fd)?\s*(?:\d{1,2}|[a-h])(?:\s*of\s*\d+)?)[)\]】]/g, '')
+            .replace(/[\s-]*(?:(?:user|system|game|data|ユーザー?|システム|ゲーム|データ)[\s-]*)?(?:disk|disc|ディスク)[\s.-]*(?:\d{1,2}|[a-h])?(?:\s*of\s*\d+)?$/, '')
+            .replace(/[\s-]+(?:(?:side|fd)[\s.-]*(?:\d{1,2}|[a-h])|[a-h])$/, '').trim();
+    } while (t !== before);
+    return t;
+}
 /** Take the settings that belong to the disks in the drives. */
-async function findGame() {
-    const { fdd, hdd, cd } = settings.drives;
-    const id = fdd[0] || hdd[0] || cd[0] || fdd[1] || hdd[1];
-    const info = id && await store.get('disks', id);
+const mainDisk = ({ fdd, hdd, cd }) => fdd[0] || hdd[0] || cd[0] || fdd[1] || hdd[1];
+async function findGame(known) {
+    const id = mainDisk(settings.drives);
+    const info = !known && id && await store.get('disks', id);
     const before = game;
-    game = info ? { id, title: info.name.replace(/\.\w+$/, ''), plain: plainTitle(info.name) } : null;
+    game = known ? { ...known } : info ? { id, title: info.name.replace(/\.\w+$/, ''), plain: plainTitle(info.name), set: setTitle(info.name) } : null;
     if (before && game && (before.id === game.id || (before.plain && before.plain === game.plain))) { game.known = before.known; return; }
     let own = game && settings.games[game.id];
     if (game && !own && game.plain) own = Object.values(settings.games).find((g) => g.plain === game.plain);
@@ -116,6 +127,7 @@ async function machineFor(config) {
     m.onDiskChange = diskChanged;
     machine = m;
     keys.machine = m;
+    played = undefined;
     rewind = new Rewind(m, { maxBytes: 128 << 20, maxStates: 260 });
     return m;
 }
@@ -145,7 +157,8 @@ const putIn = (m, kind, drive, id) => { if (kind === 'fdd') m.setFdd(drive, id);
 /** Switch on with what is in the drives. */
 async function boot(help = false) {
     await findGame();
-    const m = await machineFor(configOf(options, await filesInDrives()));
+    const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
+    played = undefined;
     for (const kind of ['hdd', 'cd', 'fdd']) {
         for (let i = 0; i < m.slots[kind].length; i++) {
             const id = settings.drives[kind][i];
@@ -159,6 +172,10 @@ async function boot(help = false) {
     saveSettings();
     sound.machineReset();
     m.reset();
+    played = game;
+    playedBefore = stateGame(game);
+    keepLastAuto(other);
+    since = Date.now();
     setupMenu(help ? m : null);
     noTrouble();
     rewind.clear();
@@ -656,38 +673,66 @@ $('folder-pick').onclick = async () => {
 };
 $('folder-open').onclick = () => openFolder(folder).catch((e) => failed('フォルダーを開けませんでした。選び直してください', e));
 
-// ---- states: 'auto', 'quick' and 1 to 8
+// ---- states: every game has its own, under [game, slot]. Slots: 'auto', 'last' (the 'auto' from before the
+// machine was switched on again), 'quick' and 's1' to 's8'. A key without a game is from before that.
+
+const SLOTS = [['quick', 'クイック'], ...Array.from({ length: 8 }, (_, i) => [`s${i + 1}`, `スロット${i + 1}`])];
+const OLD = '\n';               // the group of states that belong to no game we know
+const stateGame = (g) => (g ? g.set || g.id : '');
+let played, playedBefore;       // the game that the machine runs; undefined while disks and machine are changed
+let since = 0;                  // when it was switched on; 0: it goes on from a state
+const nowPlayed = () => (played === undefined ? game : played);
+/** Sort the states from before into their games. What has no title, or no free place, stays where it is. */
+async function sortOldStates() {
+    for (const [slot, info] of await store.all('stateinfo')) {
+        if (typeof slot !== 'string' || !info.title) continue;
+        const s = await store.get('states', slot);
+        if (!s) continue;
+        const g = { id: s.slots && mainDisk(s.slots), title: info.title, plain: plainTitle(`${info.title}.x`), set: setTitle(`${info.title}.x`) }, key = [stateGame(g), slot];
+        if (!key[0] || await store.get('stateinfo', key)) continue;
+        // All of it or nothing: with no room for a copy it stays among the old ones.
+        await store.write([['states', key, { ...s, game: g }], ['stateinfo', key, info], ['states', slot], ['stateinfo', slot]]).catch((e) => console.warn(e));
+    }
+}
+/** Switched on again: what was played before is not lost to the next automatic save. */
+async function keepLastAuto(tell) {
+    try {
+        const g = stateGame(played), info = await store.get('stateinfo', [g, 'auto']);
+        if (!info) return;
+        const short = info.since && info.time - info.since < 120000;
+        if (!short || !await store.get('stateinfo', [g, 'last'])) await store.write([['states', [g, 'last'], await store.get('states', [g, 'auto'])], ['stateinfo', [g, 'last'], info]]);
+        if (tell) toast('前回の続きは「メニュー」の「セーブ」から選べます', 4000);
+    } catch (e) { console.error(e); }
+}
 
 let busy = false, undo = null;
 function busyWith(text) { busy = !!text; if (text) toast(text, 60000); else $('toast').hidden = true; }
 
 function snapshot() {
     const s = machine.save();
-    return { ...s, setup: machine.setup, options, midi: sound.midi.take(), time: Date.now() };
+    return { ...s, game: nowPlayed(), setup: machine.setup, options, midi: sound.midi.take(), time: Date.now() };
 }
-const titleNow = () => (game ? game.title : '');
-async function writeState(key, quickly) {
-    const s = snapshot();
+async function writeState(slot, quickly) {
+    const s = snapshot(), key = [stateGame(s.game), slot], from = since;
     const shot = await new Promise((resolve) => {
         const c = el('canvas', '', { width: 320, height: 200 });
         c.getContext('2d').drawImage($('canvas'), 0, 0, 320, 200);
         resolve(c.toDataURL('image/jpeg', 0.7));
     });
     const main = quickly ? { bytes: s.main } : await store.pack(s.main);
-    const title = titleNow();
-    await store.write([['states', key, { ...s, main }], ['stateinfo', key, { time: s.time, title, shot }]]);
+    await store.write([['states', key, { ...s, main }], ['stateinfo', key, { time: s.time, title: s.game ? s.game.title : '', shot, since: from }]]);
 }
 async function saveState(key, label) {
-    if (!machine || busy) return;
+    if (!machine || busy || played === undefined) return;
     try {
         await writeState(key);
         toast(`${label}にセーブしました`);
         if (sheetPage === 'states') showStates();
-    } catch (e) { failed('セーブできませんでした', e); }
+    } catch (e) { failed('セーブできませんでした', e, 'いらないセーブかディスクを消してから、もう一度セーブしてください'); }
 }
 let autoRunning = false, autoAt = 0;
 async function autoSave(soft) {
-    if (!machine || autoRunning || rewindBy.size || busy) return;
+    if (!machine || played === undefined || autoRunning || rewindBy.size || busy) return;
     if (!soft && Date.now() - autoAt < 1000) return;
     autoRunning = true;
     autoAt = Date.now();
@@ -696,6 +741,7 @@ async function autoSave(soft) {
 async function putState(s) {
     if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
     const m = await machineFor(s.setup);
+    played = undefined;
     for (const d of s.disks) await loadDisk(m, d.id, d.pages, d.size);
     keys.releaseAll();
     sound.hushModule();
@@ -704,7 +750,10 @@ async function putState(s) {
     sound.midi.put(s.midi);
     sound.restoreModule();
     settings.drives = { fdd: [...m.slots.fdd], hdd: [...m.slots.hdd], cd: [...m.slots.cd] };
-    await findGame();
+    await findGame(s.game);
+    played = game;
+    playedBefore = stateGame(game);
+    since = 0;
     options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload };
     saveSettings();
     rewind.clear();
@@ -719,17 +768,16 @@ async function loadState(key, label) {
         const s = await store.get('states', key);
         if (!s) { toast(`${label}はまだ空です`); return; }
         busyWith('ロード中…');
-        const before = machine && running ? snapshot() : null;
+        const before = machine && running && played !== undefined ? snapshot() : null;
         await putState({ ...s, main: await store.unpack(s.main) });
         if (before) undo = before;
         busyWith('');
-        toast(key === 'auto' ? '続きから始めます' : `${label}をロードしました`);
+        toast(/^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`);
         setPaused(false);
         play();
         closeSheet();
-    } catch (e) { busyWith(''); failed('ロードできませんでした', e); }
+    } catch (e) { busyWith(''); if (played === undefined) played = game; failed('ロードできませんでした', e); }
 }
-const SLOTS = [['quick', 'クイック'], ...Array.from({ length: 8 }, (_, i) => [`s${i + 1}`, `スロット${i + 1}`])];
 
 // ---- input
 
@@ -767,7 +815,7 @@ function command(name, on, source) {
     if (name === 'fast') { if (on) fastBy.add(source); else fastBy.delete(source); banner(); return; }
     if (!on) return;
     if (name === 'quicksave') saveState('quick', 'クイック');
-    else if (name === 'quickload') loadState('quick', 'クイックセーブ');
+    else if (name === 'quickload') loadState([stateGame(nowPlayed()), 'quick'], 'クイックセーブ');
     else if (name === 'states') toggleSheet('states');
     else if (name === 'disks') toggleSheet('disks');
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
@@ -965,7 +1013,7 @@ function openSheet(page) {
     $('sheet').scrollTop = 0;
     refresh();
 }
-function closeSheet() { $('sheet').hidden = true; controller.capture = null; }
+function closeSheet() { shownGame = null; $('sheet').hidden = true; controller.capture = null; }
 function toggleSheet(page) { if (!$('sheet').hidden && sheetPage === page) closeSheet(); else openSheet(page); }
 function refresh() { if (!$('sheet').hidden && pages[sheetPage]) Promise.resolve(pages[sheetPage]()).catch((e) => failed('表示できませんでした', e)); }
 for (const t of document.querySelectorAll('[data-tab]')) t.onclick = () => openSheet(t.dataset.tab);
@@ -1043,11 +1091,24 @@ async function exportDisk(id, d) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+let shownGame = null;           // the game whose states are listed; null: the one now
 async function showStates() {
     $('undo-load').hidden = !undo;
-    const infos = new Map(await store.all('stateinfo'));
-    $('state-list').replaceChildren(...[['auto', '自動（続きから）'], ...SLOTS].map(([key, label]) => {
-        const info = infos.get(key);
+    const now = stateGame(nowPlayed()), games = new Map([[now, { title: nowPlayed() ? nowPlayed().title : 'ディスクなし', slots: new Map(), time: Infinity }]]);
+    for (const [key, info] of await store.all('stateinfo')) {
+        const [g, slot] = typeof key === 'string' ? [OLD, key] : key;
+        const e = games.get(g) || { title: '', slots: new Map(), time: 0 };
+        if (info.time > e.time) { e.time = info.time; e.title = g === OLD ? '以前のセーブ' : info.title || 'ディスクなし'; }
+        e.slots.set(slot, [key, info]);
+        games.set(g, e);
+    }
+    if (!games.has(shownGame)) shownGame = null;
+    const shown = shownGame ?? now, { slots } = games.get(shown);
+    $('state-game').replaceChildren(...[...games].sort(([, a], [, b]) => b.time - a.time).map(([g, e]) => el('option', `${e.title}（${g === now ? '今のゲーム・' : ''}${e.slots.size}個）`, { value: g })));
+    $('state-game').value = shown;
+    const list = [['auto', '自動（続きから）'], ['last', '自動（前回の続き）'], ...SLOTS].filter(([slot]) => slots.has(slot) || (shown === now && slot !== 'last'));
+    $('state-list').replaceChildren(...list.map(([slot, label]) => {
+        const [key, info] = slots.get(slot) || [];
         const card = el('div', '', { className: 'state' });
         const shot = el('div', info ? '' : '空き', { className: 'shot' });
         if (info) shot.style.backgroundImage = `url(${info.shot})`;
@@ -1056,16 +1117,22 @@ async function showStates() {
         const b = el('div', '', { className: 'buttons' });
         const load = button('ロード', () => loadState(key, label));
         load.disabled = !info;
-        if (key !== 'auto') {
-            const save = button('セーブ', async () => { if (info && !confirm(`${label}に上書きしますか？`)) return; await saveState(key, label); });
+        if (shown === now && slot !== 'auto' && slot !== 'last') {
+            const save = button('セーブ', async () => { if (info && !confirm(`${label}に上書きしますか？`)) return; await saveState(slot, label); });
             save.disabled = !machine;
             b.append(save);
         }
         b.append(load);
+        if (info) b.append(button('削除', async () => {
+            if (!confirm(`「${info.title}」の${label}を削除しますか？`)) return;
+            try { await store.write([['states', key], ['stateinfo', key]]); } catch (e) { failed('削除できませんでした', e); }
+            showStates();
+        }));
         card.append(shot, p, b);
         return card;
     }));
 }
+$('state-game').onchange = () => { shownGame = $('state-game').value; showStates(); };
 async function showFiles(box, which) {
     const list = (await store.all('files')).filter(([, f]) => which(f));
     $(box).replaceChildren(...list.map(([key, f]) => {
@@ -1257,7 +1324,6 @@ if (!root.requestFullscreen) $('full').hidden = true;
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 $('boot').onclick = () => openSheet('disks');
 $('again').onclick = () => $('reset').onclick();
-$('resume').onclick = () => loadState('auto', '続き');
 
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
@@ -1277,15 +1343,20 @@ look();
 volumes();
 fillSettings();
 openModule().catch((e) => failed('音源を起動できませんでした', e));
-store.get('stateinfo', 'auto').then((info) => {
-    if (!info) return;
-    $('resume').hidden = false;
-    $('resume').textContent = `続きから${info.title ? `（${info.title}）` : ''}`;
-    $('boot').textContent = 'ディスクを選んで始める';
-}).catch((e) => failed('端末の保存領域を使えません。プライベートブラウズを切ってください', e));
 store.get('files', 'folder').then((f) => { if (f) folder = f.handle; }).catch(() => {});
-findGame().then(() => {
+const sorted = sortOldStates().catch((e) => failed('端末の保存領域を使えません。プライベートブラウズを切ってください', e));
+findGame().then(async () => {
     fillSettings();
+    await sorted;
+    // To go on: with the game whose disk is in the drive, or else with the last one.
+    const autos = (await store.all('stateinfo')).filter(([key]) => key === 'auto' || key[1] === 'auto').sort(([, a], [, b]) => b.time - a.time);
+    const [key, info] = autos.find(([k]) => k[0] === stateGame(game)) || autos[0] || [];
+    if (info) {
+        $('resume').hidden = false;
+        $('resume').textContent = `続きから${info.title ? `（${info.title}）` : ''}`;
+        $('resume').onclick = () => loadState(key, '自動');
+        $('boot').textContent = 'ディスクを選んで始める';
+    }
     if (!game || running) return;
     $('again').hidden = false;
     $('again').textContent = `前回のディスクで起動（${game.title}）`;

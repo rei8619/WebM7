@@ -162,3 +162,4 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
 #drives p { display: flex; gap: 10px; margin: 4px 0; } #drives b { flex: none; width: 2.6em; color: var(--on); } #drives span { overflow-wrap: anywhere; min-width: 0; }
 #start button { max-width: 92%; overflow-wrap: anywhere; }
 #toast { max-width: 94%; overflow-wrap: anywhere; }
+#state-game { flex: 1 1 0; min-width: 0; } #sheet label:has(#state-game) { margin-bottom: 10px; }
