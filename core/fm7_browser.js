@@ -158,16 +158,15 @@ export class FM7Browser extends FM7 {
         if (!gesture && !this.psg._audioCtx) return;
         for (const chip of [this.psg, this.opn]) {
             if (gesture && this._audioIsStuck(chip._audioCtx)) {
-                if (chip === this.psg) {
-                    this._toneOff();
-                    this.driveNoise.detach();
-                }
+                if (chip === this.psg) this._toneOff();
                 chip.stopAudio();
             }
             if (!chip._audioCtx) chip.startAudio();
             chip.resumeAudio();
         }
-        this.driveNoise.init(this.psg._audioCtx);
+        // The drive sound may have made a context of its own while the
+        // machine was off: use one for all.
+        this.driveNoise.useContext(this.psg._audioCtx);
     }
 
     /**

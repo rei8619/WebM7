@@ -100,6 +100,7 @@ const PROFILE_FM77AV = {
 export class DriveNoiseSynth {
     constructor() {
         this._audioCtx         = null;
+        this._ownCtx           = false;     // made here, not the machine's
         this._masterGain       = null;
         this._noiseBuffer      = null;
         this._enabled          = true;
@@ -119,12 +120,21 @@ export class DriveNoiseSynth {
         this._initWith(audioCtx);
     }
 
-    /** Let go of the AudioContext; init() takes the next one. */
-    detach() {
-        this._stopMotor();
-        this._audioCtx = this._masterGain = this._noiseBuffer = null;
-        this._scheduledUntil = 0;
-        this._lastHeadLoadTime = -1;
+    /** Move to `audioCtx`, closing a context made here. */
+    useContext(audioCtx) {
+        const old = this._audioCtx;
+        if (!audioCtx || old === audioCtx) return;
+        if (old) {
+            this._stopMotor();
+            if (this._ownCtx) {
+                // Let a sound just started (the disk going in) end first.
+                setTimeout(() => { old.close().catch(() => {}); }, 1000);
+            }
+            this._lastHeadLoadTime = -1;
+            this._scheduledUntil = 0;
+        }
+        this._ownCtx = false;
+        this._initWith(audioCtx);
     }
 
     /** Ensure AudioContext exists (creates one if needed, e.g. for insert/eject while powered off) */
@@ -133,6 +143,7 @@ export class DriveNoiseSynth {
         try {
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
             this._initWith(ctx);
+            this._ownCtx = true;
             return true;
         } catch (e) {
             return false;

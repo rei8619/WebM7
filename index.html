@@ -62,7 +62,7 @@
         <div class="quick-row">
             <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">&#128190; セーブ</button>
             <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります">&#9194; 巻き戻し</button>
-            <button type="button" class="quick-btn" id="padSetBtn" title="コントローラーと画面のゲームパッドのボタンに、キーや機能を割り当てる">&#127918; 設定</button>
+            <button type="button" class="quick-btn" id="padSetBtn" title="ディスクの動作音のオン・オフと、コントローラーと画面のゲームパッドの割り当て">&#127918; 設定</button>
             <button type="button" class="quick-btn" id="romajiBtn" aria-pressed="false" title="ローマ字で打つとカナが入る（例: ka → カ）。かなキーも一緒にオンになります">ローマ字</button>
         </div>
         <div class="screen-container" id="screenContainer" data-rotation="0">
@@ -421,7 +421,7 @@
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
         <div id="softKbd" hidden></div>
-        <!-- ゲームパッド: タッチ端末用。割り当ては「コントローラーの設定」で変える -->
+        <!-- ゲームパッド: タッチ端末用。割り当ては「設定」で変える -->
         <div id="touchPad" hidden>
             <div class="tp-small">
                 <button type="button" class="tp-key" id="tpS1"></button>
@@ -1320,7 +1320,9 @@
 <div class="modal-overlay" id="padModal" role="dialog" aria-modal="true" aria-labelledby="padTitle">
     <div class="modal-content">
         <button class="modal-close" id="padClose" aria-label="閉じる">&times;</button>
-        <h1 id="padTitle">コントローラーの設定</h1>
+        <h1 id="padTitle">設定</h1>
+        <label class="pad-row"><span>ディスクの動作音</span><input type="checkbox" id="padDriveSound"></label>
+        <h2>コントローラー</h2>
         <p id="padStatus" role="status"></p>
         <div id="padRows"></div>
         <section class="pad-touch">
@@ -5149,6 +5151,10 @@ document.addEventListener('visibilitychange', () => {
         waited = fm7.audioBlocked && !document.hidden ? waited + 1 : 0;
         if (waited === 2) say('🔇 画面に触れると音が出ます', 4000);
     }, 1000);
+    // 音量が 0 のまま気付かないことを防ぐ
+    powerToggle.addEventListener('change', () => {
+        if (powerToggle.checked && (isMuted || savedVolume === 0)) say('🔇 音量が 0 か、ミュートになっています', 5000);
+    });
 }
 
 // ボタンとコントローラーのどれかが押している間、巻き戻す
@@ -5294,7 +5300,11 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
         if (controller.name) say('🎮 コントローラーを認識しました', 2000);
     };
     const close = () => { modal.classList.remove('open'); controller.capture = null; };
+    // Options の Drive Sound と同じもの
+    const driveSound = document.getElementById('padDriveSound');
+    driveSound.addEventListener('change', () => { if (driveNoiseCheck.checked !== driveSound.checked) driveNoiseCheck.click(); });
     document.getElementById('padSetBtn').addEventListener('click', () => {
+        driveSound.checked = driveNoiseCheck.checked;
         showStatus();
         touchOutput.releaseAll();
         controller.capture = (i) => {
