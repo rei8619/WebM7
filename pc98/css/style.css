@@ -105,6 +105,9 @@ body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pa
 .state p { margin: 0; padding: 4px 8px; font-size: 12px; line-height: 1.35; min-height: 40px; overflow-wrap: anywhere; }
 .state .buttons { margin: 0; gap: 0; flex-wrap: nowrap; } .state .buttons button { flex: 1; border-width: 1px 0 0; border-radius: 0; padding: 4px; font-size: 14px; } .state .buttons button + button { border-left-width: 1px; }
 .assign span { flex: 1; } .assign select:has(+ .rapid) { width: 49%; max-width: none; } .assign select.rapid { flex: 0 0 auto; width: 6.2em; } .assign select:disabled { opacity: .35; }
+#rom-result { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0; } #rom-result h3 { margin: 0 0 4px; font-size: 15px; }
+#rom-result p, #rom-list p { margin: 6px 0; overflow-wrap: anywhere; } #rom-result small, #rom-list small { color: var(--dim); }
+.item.rom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border: 0; } .item.rom button { flex: none; min-height: 38px; padding: 4px 12px; font-size: 14px; }
 .assign.wait span { color: var(--accent); }
 
 /* Lying on its side: the hands left and right, the picture between them. */

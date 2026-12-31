@@ -1,6 +1,8 @@
 // One PC-98 (Neko Project II in WebAssembly): frames, input, disks, states.
 // No use of the page here, so that the tests can run it.
 
+import { romPaths } from './roms.js';
+
 export const STATE_VERSION = 1;
 export const RATE = 44100;
 const PAGE = 4096;
@@ -48,7 +50,7 @@ export class Machine {
                 const { FS } = mod;
                 FS.mkdir('/rom');
                 FS.mkdir('/d');
-                for (const name in files) FS.writeFile('/rom/' + name, files[name]);
+                for (const name in files) for (const path of romPaths(name)) FS.writeFile('/rom/' + path, files[name]);
             }],
             getConfig: (pName, type, pValue, size) => m._config(values, mod.UTF8ToString(pName), type, pValue, size),
             onDiskChange: () => {},      // np2-wasm calls it; _touch() knows more

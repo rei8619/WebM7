@@ -114,9 +114,12 @@
       <p id="core-line" class="hint"></p>
       <p class="hint">画面の乱れるゲーム（ドラゴンバスターなど）は「自動」のままで。386以上のCPU、Sound Blaster 16など一部のボード、一部のディスク形式、CD-ROMを使うと、自動でネコ2kaiに切り替わります。音楽が途中で切れたり速すぎたりするゲームは、クロックを下げてください。</p>
       <div class="buttons"><button id="game-reset" hidden>このゲームを標準の設定に戻す</button></div>
-      <h2>本体のROM（任意）</h2>
-      <p class="hint">なくても動きます。実機のfont.rom、bios.rom、sound.rom、リズム音（2608_bd.wavなど）を追加すると、それを使います。</p>
+      <h2 id="rom-head">本体のROM・BIOS（任意）</h2>
+      <p class="hint">なくても動きます。お手持ちの実機のROMを、まとめて選ぶかZIPで追加してください。名前が違っても、中身と大きさから自動で当てはめます。</p>
+      <button class="wide" id="add-roms">本体のROMをまとめて追加</button>
+      <div id="rom-result" hidden></div>
       <div id="rom-list"></div>
+      <p class="hint">入れた後に起動しなくなったゲームがあれば、本体のBIOSを削除してみてください。</p>
     </div>
 
     <div data-page="midi" hidden>

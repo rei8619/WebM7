@@ -5,6 +5,7 @@ import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai } from './config.js';
 import { takeCds } from './cd.js';
+import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -106,6 +107,7 @@ async function machineFor(config) {
     await dropMachine();
     m.id = id;
     m.setup = config;
+    m.stamp = fileStamp;
     m.onDiskChange = diskChanged;
     machine = m;
     keys.machine = m;
@@ -310,7 +312,6 @@ const FLOPPY = /\.(d88|88d|d98|98d|fdi|xdf|hdm|tfd|dup|2hd|2dd|hdb|flp|ima|img|b
 const HARD = /\.(hdi|nhd|thd|hdd|slh|vhd|hdn|hds)$/i;
 const FLOPPY_KAI = /\.(nfd|dcp|dcu|fdd|dip|fim)$/i;
 const RAW = [1228800, 1261568, 1474560];
-const ROM98 = /^(font\.(rom|bmp)|bios\.rom|sound\.rom|itf\.rom|scsi\.rom|2608_(bd|sd|top|hh|tom|rim)\.wav)$/;
 
 /** A D88 file may hold several disks one after another. */
 function splitD88(name, bytes) {
@@ -360,11 +361,31 @@ async function addCdFiles(cd) {
     const parts = cd.parts.map((p) => ({ name: p.name, size: p.bytes.reduce((n, b) => n + b.length, 0) }));
     await store.write([['disks', id, { name: cd.name, file: cd.file, kind: 'cd', size: blob.size, base: blob.size, parts, added: Date.now() }], ['images', id, blob]]);
 }
+/** Put the machine's own ROMs where they belong. Returns the other files. */
+let romReport = null;                       // lines about the last files: [name, what became of it, ok]
+async function addRoms(files) {
+    const { found, spare, doubt, wrong, rest } = sortRoms(files);
+    const has = (id) => found.some(({ slot }) => slot.id === id);
+    if (has('font.rom') && has('font.bmp')) spare.push(found.splice(found.findIndex(({ slot }) => slot.id === 'font.bmp'), 1)[0].file);
+    for (const { slot, file } of found) {
+        const list = [['files', slot.id, { name: slot.id, kind: '98', text: slot.text, file: file.name, bytes: file.bytes }]];
+        if (slot.group === '文字') list.push(['files', slot.id === 'font.rom' ? 'font.bmp' : 'font.rom']);
+        await store.write(list);
+    }
+    if (found.length) fileStamp++;
+    const lines = [
+        ...found.map(({ slot, file }) => [file.name, `${slot.text}として入れました`, true]),
+        ...doubt.map(({ slot, files: f }) => [f.map((x) => x.name).join('、'), `どれも「${slot.text}」に見えて、決められません。使うものを1つだけ選んで追加してください`, false]),
+        ...wrong.map(({ slot, file }) => [file.name, `使えません。中身か大きさが違います（必要なもの：${slot.need}）`, false]),
+        ...spare.map((f) => [f.name, '使わないので入れていません（なくて大丈夫です）', true]),
+    ];
+    return { found: found.length, lines, rest };
+}
 /** Sort the user's files into disks and ROMs. */
 async function addFiles(list) {
     let files = [];
     const bad = [];
-    let disks = 0, roms = 0, modules = 0;
+    let disks = 0, roms = 0, modules = 0, report = [];
     busyWith('読み込み中…');
     try {
         for (const f of list) {
@@ -376,11 +397,13 @@ async function addFiles(list) {
         const { cds, rest, errors } = takeCds(files);
         bad.push(...errors);
         for (const cd of cds) { await addCdFiles(cd); disks++; }
-        files = rest;
+        const own = await addRoms(rest);
+        roms = own.found;
+        report = own.lines;
+        files = own.rest;
         const unknown = [];
         for (const f of files) {
             const name = f.name.toLowerCase();
-            if (ROM98.test(name)) { await store.write([['files', name, { name, kind: '98', text: '本体用', bytes: f.bytes }]]); roms++; fileStamp++; continue; }
             if (HARD.test(name)) { await addDiskFile(f.name, f.bytes, 'hdd'); disks++; continue; }
             if (/\.(d88|88d|d98|98d)$/.test(name)) { for (const d of splitD88(f.name, f.bytes)) { await addDiskFile(d.name, d.bytes, 'fdd'); disks++; } continue; }
             if (/\.fdi$/.test(name) || FLOPPY_KAI.test(name) || RAW.includes(f.bytes.length)) { await addDiskFile(f.name, f.bytes, 'fdd'); disks++; continue; }
@@ -400,7 +423,37 @@ async function addFiles(list) {
     if (bad.length) toast(`読めないファイル：${bad.slice(0, 4).join('、')}${bad.length > 4 ? ` ほか${bad.length - 4}個` : ''}`, 7000);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (modules) await midiAdded();
-    refresh();
+    const romsOnly = report.length || (sheetPage === 'machine' && !$('sheet').hidden);
+    if (romsOnly) romReport = [...report, ...bad.map((t) => [t, '種類が分からないので、入れていません', false])];
+    if (report.length && !disks && !modules) { openSheet('machine'); await pages.machine(); $('rom-head').scrollIntoView(); } else refresh();
+}
+async function showRoms() {
+    const have = new Map((await store.all('files')).filter(([, f]) => f.kind === '98').map(([key, f]) => [key, f]));
+    const line = (mark, name, text) => { const p = el('p', `${mark} ${name} `); p.append(el('small', text)); return p; };
+    const result = $('rom-result');
+    result.hidden = !romReport || !romReport.length;
+    if (!result.hidden) {
+        result.replaceChildren(el('h3', '今回追加したファイル'), ...romReport.map(([name, text, ok]) => line(ok ? '✓' : '×', name, text)));
+        if (running && machine && machine.stamp !== fileStamp) result.append(el('p', '入れたROMは、本体をリセットすると使われます。先にセーブしてください。', { className: 'hint' }), button('リセットして使う', () => $('reset').onclick()));
+    }
+    const groups = new Map();
+    for (const s of SLOTS98) { if (!groups.has(s.group)) groups.set(s.group, []); groups.get(s.group).push(s); }
+    const rows = [];
+    for (const [group, slots] of groups) {
+        const here = slots.filter((s) => have.has(s.id));
+        if (!here.length) { if (group !== 'SCSIのROM') rows.push(line('－', group, 'まだありません。内蔵の代わりのもので動きます' + (group === 'リズム音' ? '（リズム音だけは鳴りません）' : ''))); continue; }
+        if (group === 'リズム音') rows.push(line(here.length === 6 ? '✓' : '△', group, here.length === 6 ? '6個そろっています' : `あと ${slots.filter((s) => !have.has(s.id)).map((s) => s.id).join('、')}`));
+        for (const s of here) {
+            const f = have.get(s.id), item = el('div', '', { className: 'item rom' });
+            item.append(line('✓', s.text, f.file && f.file !== s.id ? f.file : s.id), button('削除', async () => {
+                if (!confirm(`「${s.text}」を端末から削除しますか？`)) return;
+                await store.write([['files', s.id]]);
+                fileStamp++; romReport = null; refresh();
+            }));
+            rows.push(item);
+        }
+    }
+    $('rom-list').replaceChildren(...rows);
 }
 
 /** Some images need the other emulator, and that means to start again. */
@@ -711,7 +764,7 @@ addEventListener('blur', () => { downNow.clear(); keys.releaseAll(); });
 let sheetPage = '';
 const pages = {
     disks: showDisks, states: showStates, play: fillSettings,
-    machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showFiles('rom-list', (f) => f.kind === '98'); },
+    machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showRoms(); },
     midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind === 'mt32' || f.kind === 'sc55'); },
     about: async () => {
         if (!navigator.storage || !navigator.storage.estimate) return;
@@ -834,7 +887,7 @@ async function showFiles(box, which) {
         const p = el('p', f.name + ' ');
         p.append(el('small', f.text));
         const b = el('div', '', { className: 'buttons' });
-        b.append(button('削除', async () => { if (!confirm(`「${f.name}」を端末から削除しますか？`)) return; await store.write([['files', key]]); if (f.kind === '98') fileStamp++; refresh(); }));
+        b.append(button('削除', async () => { if (!confirm(`「${f.name}」を端末から削除しますか？`)) return; await store.write([['files', key]]); refresh(); }));
         item.append(p, b);
         return item;
     }));
@@ -988,7 +1041,7 @@ change('midi-module', (e) => { settings.midi = e.value; }, () => openModule().ca
 
 let picking = () => {};
 $('file').onchange = async () => { const list = [...$('file').files]; $('file').value = ''; if (list.length) await picking(list); };
-$('add-files').onclick = $('add-midi').onclick = () => { picking = addFiles; $('file').click(); };
+$('add-files').onclick = $('add-midi').onclick = $('add-roms').onclick = () => { picking = addFiles; $('file').click(); };
 $('blank-disk').onclick = async () => {
     const name = prompt('空のフロッピーの名前', 'ユーザーディスク');
     if (!name) return;
