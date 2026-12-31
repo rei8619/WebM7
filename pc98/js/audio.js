@@ -10,6 +10,9 @@ export class Sound {
         this.node = null;
         this.level = 0;             // samples waiting in the worklet
         this.dry = 0;               // how often it had none
+        this.lateMidi = this.midiBreaks = 0;    // the module came too late, and: while a game ran
+        this.midiLoad = 0;          // percent of the time that the module needs, the worst of late
+        this.midiAt = -1e9;         // when the game last sent something to it
         this.breaks = 0;            // the same, while a game ran
         this.idle = true;           // the page sends nothing now, and knows it
         this.extra = 0;             // more samples ahead than the target, after a break
@@ -85,25 +88,26 @@ export class Sound {
     }
     async _setUp() {
         const { context } = this;
-        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=4', this._base));
+        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=5', this._base));
         if (context !== this.context) return;
         this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
-        this.dry = 0;
+        this.dry = this.lateMidi = 0;
         this.node.port.onmessage = ({ data }) => this._report(data);
         this.node.connect(context.destination);
         this.setVolumes(...this.volumes);
         this.setQuality(this.target, this.tone);
         if (this._waiting) { this.node.port.postMessage({ port: this._waiting }, [this._waiting]); this._waiting = null; }
     }
-    _report([level, dry]) {
+    _report([level, dry, lateMidi]) {
         this.level = level;
         this._reports++;
         // Where the sound broke, keep more ahead for a while; go back in small steps.
-        const now = performance.now();
-        if (dry !== this.dry) {
-            this.dry = dry;
+        const now = performance.now(), broke = dry !== this.dry, late = lateMidi !== this.lateMidi;
+        this.dry = dry;
+        this.lateMidi = lateMidi;
+        if (broke || late) {
             if (this.idle) return;
-            this.breaks++;
+            if (broke) this.breaks++; else this.midiBreaks++;
             if (now - this._grown > 300) this._extend(Math.min(2600, this.extra + 900));
             this._grown = now;
         } else if (this.extra && now - this._grown > 60000) { this._extend(Math.max(0, this.extra - 450)); this._grown = now - 50000; }
@@ -147,7 +151,7 @@ export class Sound {
         const out = speed === 1 ? new Int16Array(pcm) : this._resample(pcm, speed);
         const count = out.length / 2;
         // A game without MIDI must not pay for the module.
-        if (midi.length) this._rest = Infinity;
+        if (midi.length) { this._rest = Infinity; this.midiAt = performance.now(); }
         if (this.worker && this.module && this._rest > 0) {
             this._rest -= count;
             const events = speed === 1 ? midi : midi.map((e) => ((((e >>> 8) / speed) | 0) << 8) | (e & 255));
@@ -182,14 +186,16 @@ export class Sound {
         this._choice = choice;
         if (!choice) { if (this.onModule) this.onModule(''); return; }
         if (this.onModule) this.onModule(null);
-        const worker = this.worker = new Worker(new URL('synth-worker.js?v=3', this._base), { type: 'module' });
+        const worker = this.worker = new Worker(new URL('synth-worker.js?v=4', this._base), { type: 'module' });
         worker.onmessage = ({ data }) => {
             if (worker !== this.worker) return;
             if (data.type === 'opened') {
                 this.module = data.name;
                 if (data.name) this.restoreModule(true);
                 if (this.onModule) this.onModule(data.name);
-            } else if (data.type === 'slow') { if (this.onSlow) this.onSlow(); }
+            } else if (data.type === 'missed') { if (!this.idle) this.midiBreaks++; }
+            else if (data.type === 'load') this.midiLoad = data.percent;
+            else if (data.type === 'slow') { if (this.onSlow) this.onSlow(); }
             else if (data.type === 'error') { this.module = ''; if (this.onModule) this.onModule('', data.text); }
         };
         worker.onerror = (e) => { if (worker === this.worker) { this.module = ''; if (this.onModule) this.onModule('', e.message || 'worker'); } };
@@ -231,7 +237,7 @@ export class Sound {
 /** What each file is: [{ core, text } | null]. */
 export function identifyRoms(base, files) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(new URL('synth-worker.js?v=3', base), { type: 'module' });
+        const worker = new Worker(new URL('synth-worker.js?v=4', base), { type: 'module' });
         worker.onmessage = ({ data }) => { worker.terminate(); if (data.type === 'identified') resolve(data.result); else reject(new Error(data.text)); };
         worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'worker')); };
         worker.postMessage({ type: 'identify', files });

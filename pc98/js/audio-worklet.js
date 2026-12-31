@@ -14,6 +14,7 @@ class Player extends AudioWorkletProcessor {
         this.width = 1;                 // of its stereo
         this.low = [0, 0, 0, 0];
         this.tick = 0;
+        this.lateMidi = 0;
         this.dry = 0;               // how often nothing was left to play
         this.port.onmessage = ({ data }) => this.take(data);
     }
@@ -25,7 +26,11 @@ class Player extends AudioWorkletProcessor {
             if (this.end - this.read > this.target + 4400) {       // more than 160 ms late: catch up
                 for (; this.read < this.end - this.target; this.read++) this.midi[(this.read & MASK) * 2] = this.midi[(this.read & MASK) * 2 + 1] = 0;
             }
-        } else if (d.midi) this.write(this.midi, d.midi, d.at);
+        } else if (d.midi) {
+            // the module was too slow: this part should have been heard already
+            if (d.at < this.read && this.playing && d.midi.some((v) => v > 8 || v < -8)) this.lateMidi++;
+            this.write(this.midi, d.midi, d.at);
+        }
         else if (d.port) d.port.onmessage = ({ data }) => this.take(data);
         else if (d.gain) this.gain = d.gain;
         else if (d.target) {
@@ -66,7 +71,7 @@ class Player extends AudioWorkletProcessor {
             l[i] = this.last[0];
             r[i] = this.last[1];
         }
-        if (++this.tick % 8 === 0) this.port.postMessage([this.end - this.read, this.dry]);
+        if (++this.tick % 8 === 0) this.port.postMessage([this.end - this.read, this.dry, this.lateMidi]);
         return true;
     }
 }

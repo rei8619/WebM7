@@ -10,6 +10,17 @@ const cores = {
     sc55: async () => (await import('../wasm/sc55.js')).default(),
 };
 let core = '', mod = null, port = null, late = 0;
+// how much of the time the module needs: { spent ms, made samples } of about a second, and the worst of ten
+let spent = 0, made = 0, loads = [];
+function measure(ms, count) {
+    spent += ms;
+    made += count;
+    if (made < RATE) return;
+    loads.push(Math.round(spent / (made / RATE) / 10));
+    if (loads.length > 10) loads.shift();
+    spent = made = 0;
+    postMessage({ type: 'load', percent: Math.max(...loads) });
+}
 
 // ---- options { reverb, chorus: percent; dac, analog, swap: for Munt }
 // Munt has them itself. For an SC-55 the depth of each channel changes on its way (CC 91 and 93).
@@ -106,11 +117,12 @@ const handlers = {
         const behind = Date.now() - sent > 200;
         if (behind) {
             for (const e of events) midi(e & 255);
+            postMessage({ type: 'missed' });
             if (++late === 40) postMessage({ type: 'slow' });
             return;
         }
         if (late > 0) late -= 0.05;
-        const out = new Int16Array(count * 2);
+        const out = new Int16Array(count * 2), begin = performance.now();
         let done = 0;
         const upTo = (end) => {
             while (done < end) {
@@ -127,6 +139,7 @@ const handlers = {
             midi(e & 255);
         }
         upTo(count);
+        measure(performance.now() - begin, count);
         if (heard) port.postMessage({ midi: out, at }, [out.buffer]);
     },
     restore({ reset, bytes }) {

@@ -270,7 +270,8 @@ async function describe() {
     if (options.engine === 'fmgen') parts.push('fmgen');
     if (Object.keys(options.sound || {}).length) parts.push('ボードの設定を変更');
     if (options.quickload) parts.push('高速読み込み');
-    if (settings.midi !== 'off') parts.push(`MIDI：${settings.midi}`);
+    const sends = performance.now() - sound.midiAt < 10000;
+    if (sends || settings.midi !== 'off') parts.push(`MIDI：${settings.midi === 'off' ? '使わない' : settings.midi}・${!sends ? '信号なし' : sound.module ? `信号あり・負荷${sound.midiLoad}%・遅れ${Math.max(0, sound.midiBreaks - (paceBefore || pace || { midi: 0 }).midi)}回` : '信号あり'}`);
     parts.push(`音の出口：${!sound.context ? 'まだ' : silent || !sound.running ? '停止' : '動作中'}`);
     if (paceText()) parts.push(paceText());
     return parts.join('／');
@@ -367,7 +368,7 @@ function wakeSound() {
 /** Of the last 10 to 20 seconds: does this device keep up? made / asked, and how often the sound broke. */
 let pace = null, paceBefore = null;
 function keepPace(asked, made, work) {
-    if (!pace || pace.asked > 10) { paceBefore = pace; pace = { asked: 0, made: 0, work: 0, dry: sound.breaks }; }
+    if (!pace || pace.asked > 10) { paceBefore = pace; pace = { asked: 0, made: 0, work: 0, dry: sound.breaks, midi: sound.midiBreaks }; }
     pace.asked += asked;
     pace.made += made;
     pace.work = Math.max(pace.work, work);
