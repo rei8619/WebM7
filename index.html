@@ -5355,7 +5355,16 @@ function padCommand(name, on, source) {
     if (!on) return;
     if (name === 'quicksave') quickSave();
     else if (name === 'quickload') quickLoad().catch(console.error);
-    else if (name === 'speed') { selectSpeed(SPEEDS[(SPEEDS.indexOf(fm7.speed) + 1) % SPEEDS.length]); say(`動作速度 ${fm7.speed}倍`, 1500); }
+    else if (name.startsWith('speed')) {
+        if (speedBeforeFast !== null) return;       // 早送りを押している間は変えない
+        const at = SPEEDS.indexOf(fm7.speed), last = SPEEDS.length - 1;
+        selectSpeed(name === 'speedup' ? SPEEDS[Math.min(at + 1, last)]
+            : name === 'speeddown' ? SPEEDS[Math.max(at - 1, 0)]
+                : name === 'speed1' ? 1 : SPEEDS[(at + 1) % SPEEDS.length]);
+        const end = name === 'speedup' && at === last ? '（これより速くできません）'
+            : name === 'speeddown' && at === 0 ? '（これより遅くできません）' : '';
+        say(`動作速度 ${fm7.speed}倍${end}`, 1500);
+    }
     else if (name === 'pause') pauseBtn.click();
     else if (name === 'states') {
         if (stateModal.classList.contains('open')) closeStateModal();
