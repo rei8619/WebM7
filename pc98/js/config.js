@@ -72,7 +72,7 @@ const KAI_IMAGES = /\.(nfd|dcp|dcu|fdd|dip|fim|hdn|hds|slh|vhd|cue|ccd|cdm|mds|n
 export const needsKai = (file) => KAI_IMAGES.test(file);
 export const isCd = (file) => /\.(cue|ccd|cdm|mds|nrg|iso)$/i.test(file);
 
-export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25 };
+export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false };
 
 /** A quick choice: what a machine of that time was. */
 export const PRESETS = [

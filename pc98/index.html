@@ -46,7 +46,7 @@
   <div id="pad-extra">
     <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button>
   </div>
-  <div id="pad-main"><button id="rapid-tap" data-tap="rapid"></button><button data-pad="b"></button><button data-pad="a"></button></div>
+  <div id="pad-main"><button id="rapid-tap" data-tap="rapid"></button><button data-pad="b"></button><button data-pad="a"></button><button id="pause-tap" data-tap="pause">一時停止</button></div>
   <div id="keyboard" hidden></div>
 
   <section id="sheet" hidden aria-label="メニュー">
@@ -99,7 +99,10 @@
 
     <div data-page="machine" hidden>
       <p id="game-line" class="hint"></p>
-      <p class="hint">変更すると本体が再起動します。先にセーブしてください。</p>
+      <label><input type="checkbox" id="quickload"> ディスクの高速読み込み</label>
+      <p class="hint">ディスクを読んでいる間だけ、自動で早回しにします。ゲームごとに覚え、再起動はしません。読みながら曲や動画を流すゲーム、コピーガードのあるゲームでは、曲が速くなったり動かなくなったりすることがあります。その時は切ってください。</p>
+      <h2>本体の設定</h2>
+      <p class="hint">ここから下を変えると本体が再起動します。先にセーブしてください。</p>
       <label>機種のめやす <select id="preset"></select></label>
       <label>CPU <select id="cpu"></select></label>
       <label>クロック <select id="clock"></select></label>

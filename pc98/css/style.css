@@ -49,8 +49,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #pad::after { transform: translate(var(--x, 0), var(--y, 0)); }
 #pad-main { grid-area: main; place-self: center; position: relative; width: min(46vw, 200px); aspect-ratio: 1.1; }
 #pad-main button { position: absolute; width: 48%; aspect-ratio: 1; border-radius: 50%; padding: 4px; font-size: 12px; line-height: 1.25; overflow: hidden; }
-#pad-main #rapid-tap { left: 2%; top: 0; width: 44%; aspect-ratio: auto; min-height: 34px; padding: 2px; border-radius: 8px; white-space: nowrap; }
-#rapid-tap[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #10180c; font-weight: 600; }
+#pad-main #rapid-tap { left: 2%; top: 0; }
+#pad-main #pause-tap { right: 2%; bottom: -20px; }
+#pad-main #rapid-tap, #pad-main #pause-tap { width: 44%; aspect-ratio: auto; min-height: 34px; padding: 2px; border-radius: 8px; white-space: nowrap; }
+#rapid-tap[aria-pressed="true"], #pause-tap[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #10180c; font-weight: 600; }
 #pad-main [data-pad="a"] { right: 2%; top: 6%; } #pad-main [data-pad="b"] { left: 2%; bottom: 4%; }
 #pad-extra { grid-area: extra; display: flex; gap: 6px; padding: 0 8px; }
 #pad-extra button { flex: 1 1 0; min-width: 0; padding: 2px; font-size: 12px; touch-action: none; overflow: hidden; }

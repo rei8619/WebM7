@@ -161,6 +161,10 @@ async function boot() {
 
 let last = 0, owed = 0, sinceRewind = 0, backAt = 0, backState = null, sinceAuto = 0, frames = 0;
 const speedNow = () => (fastBy.size ? settings.fast : settings.speed);
+// Quick loading: while the game reads a disk, and for some frames after, so that
+// a load made of many small reads is one.
+const LOAD_SPEED = 8, LOAD_FRAMES = 20;
+let loading = 0;
 
 function draw() {
     const p = machine.picture();
@@ -185,7 +189,7 @@ function loop(now) {
     if (rewindBy.size) { stepBack(now); return; }
     if (paused || busy) return;
     try {
-        const speed = speedNow(), one = machine.frameSeconds;
+        const speed = loading > 0 ? Math.max(LOAD_SPEED, speedNow()) : speedNow(), one = machine.frameSeconds;
         moveMouse(dt);
         keys.tick(now, speed);
         owed += dt * speed * (1 + sound.correction);
@@ -195,6 +199,7 @@ function loop(now) {
             const late = performance.now() - begin > 30;
             const lastOne = owed < one || late;
             machine.frame(lastOne);
+            loading--;
             keys.frame();
             touchOut.frame();
             controllerOut.frame();
@@ -219,11 +224,13 @@ function loop(now) {
 }
 function showLamps() {
     const bits = machine.lamps();
+    if (bits && options.quickload) loading = LOAD_FRAMES;
     for (const i of $('lamps').children) i.classList.toggle('on', !!(bits & i.dataset.lamp));
 }
 function setPaused(on) {
     paused = on;
-    $('pause').textContent = on ? '再開' : '一時停止';
+    $('pause').textContent = $('pause-tap').textContent = on ? '再開' : '一時停止';
+    $('pause-tap').setAttribute('aria-pressed', on);
     banner();
     if (on) keys.releaseAll();
 }
@@ -530,7 +537,7 @@ async function putState(s) {
     sound.restoreModule();
     settings.drives = { fdd: [...m.slots.fdd], hdd: [...m.slots.hdd], cd: [...m.slots.cd] };
     await findGame();
-    options = { ...MACHINE_DEFAULTS, ...s.options };
+    options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload };
     saveSettings();
     rewind.clear();
     diskChanged();
@@ -863,6 +870,7 @@ function fillSettings() {
     if (freeClock) $('clock').value = 'free';
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
+    $('quickload').checked = !!options.quickload;
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
 change('speed', (e) => { settings.speed = +e.value; }, banner);
@@ -889,6 +897,7 @@ $('mhz').onchange = () => {
     if (!(v >= CLOCK_MIN && v <= CLOCK_MAX)) { toast(`${CLOCK_MIN}〜${CLOCK_MAX} の数字を入れてください`); fillSettings(); return; }
     again({ mhz: Math.round(v * 1000) / 1000 });
 };
+$('quickload').onchange = () => { setOptions({ quickload: $('quickload').checked }); loading = 0; showMachine(); };
 $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
