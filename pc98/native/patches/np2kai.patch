@@ -101,6 +101,90 @@ index 2cb9ed0..4da2946 100755
  };
  #else
  enum {
+diff --git a/i286c/i286c.c b/i286c/i286c.c
+index 0f82efb..46bef85 100755
+--- a/i286c/i286c.c
++++ b/i286c/i286c.c
+@@ -157,9 +157,7 @@ void i286c_initialize(void) {
+ #if !defined(MEMOPTIMIZE) || (MEMOPTIMIZE < 2)
+ 	i286cea_initialize();
+ #endif
+-	if (CPU_TYPE == CPUTYPE_V30) {
+-		v30cinit();
+-	}
++	v30cinit();		/* web98: the mode can change later */
+ 	ZeroMemory(&i286core, sizeof(i286core));
+ }
+ 
+@@ -182,7 +180,9 @@ static void i286c_initreg(void) {
+ 
+ #if defined(VAEG_FIX)
+ void i286c_reset(void) {
++	UINT8 type = CPU_TYPE;	/* web98: V30 mode was lost here */
+ 	ZeroMemory(&i286core.s, sizeof(i286core.s));
++	CPU_TYPE = type;
+ 	if (CPU_TYPE == CPUTYPE_V30) {
+ 		v30c_initreg();
+ 	}
+@@ -192,7 +192,9 @@ void i286c_reset(void) {
+ }
+ #else
+ void i286c_reset(void) {
++	UINT8 type = CPU_TYPE;	/* web98: V30 mode was lost here */
+ 	ZeroMemory(&i286core.s, sizeof(i286core.s));
++	CPU_TYPE = type;
+ 	i286c_initreg();
+ }
+ #endif
+diff --git a/i286c/v30patch.c b/i286c/v30patch.c
+index 5c890aa..e431bde 100755
+--- a/i286c/v30patch.c
++++ b/i286c/v30patch.c
+@@ -273,7 +273,7 @@ I286FN v30shift_ea8_data8(void) {			// C0:	shift	EA8, DATA8
+ 				}
+ 			}
+ 			else {
+-				cl = MAX(cl, 9);
++				cl = MIN(cl, 9);
+ 			}
+ 			sft_e8cl_table[(op >> 3) & 7](madr, cl);
+ 			return;
+@@ -291,7 +291,7 @@ I286FN v30shift_ea8_data8(void) {			// C0:	shift	EA8, DATA8
+ 		}
+ 	}
+ 	else {
+-		cl = MAX(cl, 9);
++		cl = MIN(cl, 9);
+ 	}
+ 	sft_r8cl_table[(op >> 3) & 7](out, cl);
+ }
+@@ -323,7 +323,7 @@ I286FN v30shift_ea16_data8(void) {			// C1:	shift	EA16, DATA8
+ 				}
+ 			}
+ 			else {								// shift
+-				cl = MAX(cl, 17);
++				cl = MIN(cl, 17);
+ 			}
+ 			sft_e16cl_table[(op >> 3) & 7](madr, cl);
+ 			return;
+@@ -341,7 +341,7 @@ I286FN v30shift_ea16_data8(void) {			// C1:	shift	EA16, DATA8
+ 		}
+ 	}
+ 	else {								// shift
+-		cl = MAX(cl, 17);
++		cl = MIN(cl, 17);
+ 	}
+ 	sft_r16cl_table[(op >> 3) & 7](out, cl);
+ }
+@@ -662,7 +662,7 @@ static const V30PATCH v30patch_op[] = {
+ 			{0x9d, v30_popf},				// 9D:	popf
+ 			{0x9e, v30_sahf},				// 9E:	sahf
+ 			{0x9f, v30_lahf},				// 9F:	lahf
+-#if 0 // x64環境でまともに動かないので暫定的にコメントアウト
++#if 1 // x64環境でまともに動かないので暫定的にコメントアウト
+ 			{0xc0, v30shift_ea8_data8},		// C0:	shift	EA8, DATA8
+ 			{0xc1, v30shift_ea16_data8},	// C1:	shift	EA16, DATA8
+ 			{0xd2, v30shift_ea8_cl},		// D2:	shift EA8, cl
 diff --git a/io/iocore.h b/io/iocore.h
 index 58269b8..5666e0e 100755
 --- a/io/iocore.h
@@ -235,6 +319,27 @@ index d8ce8f2..c1473ab 100755
 +	length = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK - soundcfg.lastclock;
 +	return (UINT)((sndstream.ptr - sndstream.buffer) / 2) + (UINT)((UINT64)length * soundcfg.hzbase / soundcfg.clockbase);
 +}
+diff --git a/sound/soundrom.c b/sound/soundrom.c
+index 97925a8..7e2e0e8 100755
+--- a/sound/soundrom.c
++++ b/sound/soundrom.c
+@@ -1903,9 +1903,16 @@ void soundrom_patchhookinst(void)
+ }
+ #endif
+ 
++extern UINT8 w98_nosndrom;
++
+ /* 外部SOUND.ROMを読み込み、存在しなければエミュレーションSound BIOS用を配置 */
+ void soundrom_load(UINT32 address, const OEMCHAR *primary)
+ {
++	if (w98_nosndrom) {
++		/* web98: a board without its ROM */
++		ZeroMemory(&soundrom, sizeof(soundrom));
++		return;
++	}
+ #if defined(SUPPORT_EMU_SOUNDBIOS)
+ 	/* SOUND.ROM未配置時にCPUフックへ制御を渡す最小ROMイメージ。 */
+ 	UINT8 defsoundbios[23] = {
 diff --git a/statsave.c b/statsave.c
 index 74362a4..75c5dbc 100755
 --- a/statsave.c

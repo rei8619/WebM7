@@ -39,6 +39,7 @@ UINT sound_pos(void);
 
 NP2OSCFG np2oscfg;
 unsigned int w98_access;
+UINT8 w98_nosndrom;
 
 void msgbox(const char *title, const char *msg) { fprintf(stderr, "%s: %s\n", title, msg); }
 
@@ -206,6 +207,7 @@ static const struct { const char *name; int type; void *at; int size; } s_settin
 #endif
 	{"ITF_WORK", T_BOOL, &np2cfg.ITF_WORK, 0},
 	{"SampleHz", T_U32, &np2cfg.samplingrate, 0},
+	{"SNDnoROM", T_U8, &w98_nosndrom, 0},
 	{"SNDboard", T_U8, &np2cfg.SOUND_SW, 0},
 	{"BEEP_vol", T_U8, &np2cfg.BEEP_VOL, 0},
 	{"opt26BRD", T_U8, &np2cfg.snd26opt, 0},
@@ -270,6 +272,12 @@ API void w98_reset(void) {
 	pccore_cfgupdate();
 	pccore_reset();
 }
+
+/* The text of the screen: 80 x 25 words, characters in the machine's codes. */
+API const UINT8 *w98_text(void) { return mem + 0xa0000; }
+
+/* Take the DIP and memory switches, as the setup menu left them, into the settings. */
+API void w98_switches(void) { pccore_cfgupdate(); }
 
 /* Length of a frame in seconds, as the program on the machine set it up. */
 API double w98_frame_seconds(void) {

@@ -154,9 +154,80 @@ async function boot() {
     saveSettings();
     sound.machineReset();
     m.reset();
+    noTrouble();
     rewind.clear();
     setPaused(false);
     play();
+}
+
+// ---- when a disk does not start
+
+const media = async (id, d) => {
+    const ext = (/\.(\w+)$/.exec(d.file) || [, '?'])[1].toUpperCase();
+    if (d.kind !== 'fdd') return ext;
+    if (!/^(D88|88D|D98|98D)$/.test(ext)) return `${ext} ${bytesText(d.size)}`;
+    const image = await store.get('images', id), head = new Uint8Array(await image.slice(0, 32).arrayBuffer());
+    return `${ext}・${{ 0: '2D', 0x10: '2DD', 0x20: '2HD', 0x30: '1D', 0x40: '1DD' }[head[27]] || '不明'}`;
+};
+/** What runs now, in one line: for a picture of the screen when something is wrong. */
+async function describe() {
+    const parts = [];
+    for (const [label, id] of [['FD1', settings.drives.fdd[0]], ['HD1', settings.drives.hdd[0]]]) {
+        const d = id && await store.get('disks', id);
+        if (d) parts.push(`${label}：${await media(id, d)}`);
+    }
+    const roms = new Set((await store.all('files')).filter(([, f]) => f.kind === '98').map(([key]) => key));
+    const c = machine ? machine.setup.core : coreFor(options, await filesInDrives());
+    parts.push({ np2: 'ネコ2', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai(386)' }[c], `${options.cpu.toUpperCase()} ${options.mhz}MHz`, `BIOS：${roms.has('bios.rom') ? '実機' : '内蔵'}`,
+        `音源：${(BOARDS.find(([v]) => v === options.board) || [, '?'])[1]}${options.board ? `・ROM${options.soundRom === false ? 'なし' : [...roms].some((r) => /^sound/.test(r)) ? 'あり' : '内蔵'}` : ''}`);
+    if (options.quickload) parts.push('高速読み込み');
+    return parts.join('／');
+}
+const TROUBLE = [
+    ['disk', /<3705> <3905> <4605> <6005>/, 'このディスクからは起動できませんでした。ゲームの1枚目（システムディスク）か確かめてください。'],
+    ['disk', /^How many files/i, 'BASICが答えを待っています。リターンキーで進むことがあります。進まない時は、ゲームの1枚目のディスクか確かめてください。'],
+    ['basic', /^Out of (string space|memory)/i, 'BASICがメモリー不足などで止まっているようです。音源をなくすと動くことがあります。'],
+    ['basic', /^(Disk I\/O error|Syntax error|Illegal function call|Type mismatch|File not found|Device I\/O error)/i, 'BASICのプログラムがエラーで止まっているようです。設定を変えると動くことがあります。'],
+];
+let trouble = '', sinceLook = 0, looks = 0;
+/** Look at the text now and then in the first minutes after a start. */
+function lookForTrouble() {
+    if (trouble || looks > 180 || ++sinceLook < 60) return;
+    sinceLook = 0;
+    looks++;
+    const rows = machine.text(), hit = TROUBLE.find(([, re]) => rows.some((r) => re.test(r)));
+    if (!hit) return;
+    trouble = hit[0];
+    showTrouble(hit[2]).catch((e) => console.error(e));
+}
+function noTrouble() { trouble = ''; sinceLook = looks = 0; $('trouble').hidden = true; }
+async function showTrouble(text) {
+    const p = el('p', text);
+    p.append(el('small', await describe()));
+    const b = el('div', '', { className: 'buttons' });
+    const offer = (label, o) => { if (Object.keys(o).some((k) => options[k] !== o[k])) b.append(button(label, () => { sound.start().catch(() => {}); again(o); })); };
+    if (trouble === 'disk') b.append(button('ディスクを選び直す', () => openSheet('disks')));
+    else {
+        offer('音源なしで起動', { board: 0 });
+        offer('初代98の設定で起動', PRESETS[0][2]);
+    }
+    offer('ネコ2kaiで起動', { emulator: 'kai' });
+    b.append(button('閉じる', () => { $('trouble').hidden = true; }));
+    $('trouble').replaceChildren(p, b);
+    $('trouble').hidden = false;
+}
+/** Start this disk: the first of a game in drive 1, and the next one in drive 2. */
+async function startDisk(kind, id) {
+    sound.start().catch(() => {});
+    if (running && !trouble && !confirm('今のゲームを終わって、このディスクで起動しますか？')) return;
+    const { drives } = settings;
+    if (kind === 'hdd') { drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]]; drives.fdd = [null, null]; } else {
+        const all = (await store.all('disks')).filter(([, d]) => d.kind === 'fdd').sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+        const plain = plainTitle(all.find(([i]) => i === id)[1].name), set = plain ? all.filter(([, d]) => plainTitle(d.name) === plain).map(([i]) => i) : [];
+        drives.fdd = [id, set[set.indexOf(id) + 1] || (set.includes(drives.fdd[1]) && drives.fdd[1] !== id ? drives.fdd[1] : null)];
+    }
+    saveSettings();
+    try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); }
 }
 
 // ---- running
@@ -222,6 +293,7 @@ function loop(now) {
     }
     sinceAuto += dt;
     if (sinceAuto > 30) { sinceAuto = 0; autoSave(true); }
+    lookForTrouble();
     if (++frames % 20 === 0) kbd.lamps(machine.locks);
 }
 function showLamps() {
@@ -485,7 +557,8 @@ async function insert(kind, drive, id) {
     if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh(); return; }
     for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
     if (id) machine.setFdd(drive, id);
-    toast(id ? `FD${drive + 1}に入れました：${(await store.get('disks', id)).name}` : `FD${drive + 1}から出しました`);
+    if (id && drive === 0 && trouble === 'disk') { await boot(); closeSheet(); return; }     // it waits for a disk to start from
+    toast(id ? `FD${drive + 1}に入れました：${(await store.get('disks', id)).name}${drive === 0 ? '。このディスクで始める時は「起動」を押してください' : ''}` : `FD${drive + 1}から出しました`);
     refresh();
 }
 
@@ -594,6 +667,7 @@ async function putState(s) {
     saveSettings();
     rewind.clear();
     diskChanged();
+    noTrouble();
     draw();
 }
 async function loadState(key, label) {
@@ -812,6 +886,7 @@ const button = (text, action, on = false) => {
     return b;
 };
 async function showDisks() {
+    describe().then((t) => { $('now').textContent = `今の設定　${t}`; });
     showFolder();
     const [list, changed] = [await store.all('disks'), new Set()];
     for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
@@ -830,6 +905,7 @@ async function showDisks() {
         const p = el('p', d.name + ' ');
         p.append(el('small', `${{ hdd: 'HDD', fdd: 'FD', cd: 'CD-ROM' }[d.kind]}・${bytesText(d.size)}${changed.has(id) ? '・書き込みあり' : ''}`));
         const b = el('div', '', { className: 'buttons' });
+        if (d.kind !== 'cd') b.append(button('▶ 起動', () => startDisk(d.kind, id)));
         for (let i = 0; i < (d.kind === 'cd' ? 1 : 2); i++) {
             const inside = settings.drives[d.kind][i] === id;
             b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return insert(d.kind, i, inside && running ? null : id); }, inside));
@@ -943,6 +1019,8 @@ function fillSettings() {
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
     $('quickload').checked = !!options.quickload;
+    $('sound-rom').checked = options.soundRom !== false;
+    $('sound-rom').disabled = !options.board;
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
 change('speed', (e) => { settings.speed = +e.value; }, banner);
@@ -972,6 +1050,7 @@ $('mhz').onchange = () => {
 $('quickload').onchange = () => { setOptions({ quickload: $('quickload').checked }); loading = 0; showMachine(); };
 $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
+$('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
 $('game-reset').onclick = () => {
     const plain = game.plain;

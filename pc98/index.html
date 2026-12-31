@@ -27,6 +27,7 @@
       <button id="again" hidden>前回のディスクで起動</button>
       <button id="boot">ディスクを選んで始める</button>
     </div>
+    <div id="trouble" hidden></div>
     <div id="banner" hidden></div>
     <div id="toast" role="status" hidden></div>
   </section>
@@ -63,6 +64,7 @@
       <p class="hint">フロッピー（d88 88d d98 98d fdi xdf hdm tfd dup 2hd nfd dcp dcu fdd dip fim flp img bin）、ハードディスク（hdi nhd thd hdd hdn hds slh vhd）、CD-ROM（iso cue+bin ccd+img cdm+img mds+mdf nrg）に対応。CD-ROMは組になるファイルをまとめて選びます。ファイルは端末の中だけに置かれ、どこにも送信されません。</p>
       <p class="hint">一度追加したファイル、入れていたドライブ、設定は覚えています。次からは下の一覧で選ぶだけです。</p>
       <div id="drives"></div>
+      <p id="now" class="hint"></p>
       <div id="disk-list"></div>
       <div id="folder" hidden>
         <h2>フォルダー</h2>
@@ -110,6 +112,8 @@
       <label id="mhz-row" hidden>クロック（MHz） <input type="number" id="mhz" inputmode="decimal" step="any"></label>
       <label>拡張メモリ <select id="memory"><option value="0">なし</option><option value="1">1 MB</option><option value="3">3 MB</option><option value="7">7 MB</option><option value="13">13 MB</option></select></label>
       <label>音源ボード <select id="board"></select></label>
+      <label><input type="checkbox" id="sound-rom"> 音源ボードのROM（サウンドBIOS）を使う</label>
+      <p class="hint">BASICで動く古いゲームが「Out of string space」や「Out of memory」で止まる時は、切るか、音源ボードを「なし」にしてみてください。切っても、音源を直接鳴らすゲームの音は出ます。</p>
       <label>GDCクロック <select id="gdc"><option value="25">2.5 MHz（標準）</option><option value="5">5 MHz</option></select></label>
       <label>エミュレータ <select id="emulator"><option value="np2">自動（ネコ2を優先）</option><option value="kai">ネコ2kai</option></select></label>
       <p id="core-line" class="hint"></p>

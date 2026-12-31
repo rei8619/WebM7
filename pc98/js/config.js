@@ -72,11 +72,11 @@ const KAI_IMAGES = /\.(nfd|dcp|dcu|fdd|dip|fim|hdn|hds|slh|vhd|cue|ccd|cdm|mds|n
 export const needsKai = (file) => KAI_IMAGES.test(file);
 export const isCd = (file) => /\.(cue|ccd|cdm|mds|nrg|iso)$/i.test(file);
 
-export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false };
+export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false, soundRom: true };
 
 /** A quick choice: what a machine of that time was. */
 export const PRESETS = [
-    ['first', '初代PC-9801・E/F/M（1982〜）', { cpu: 'v30', mhz: 5, memory: 0, board: 2 }],
+    ['first', '初代PC-9801・E/F/M（V30・5MHz・音源なし）', { cpu: 'v30', mhz: 5, memory: 0, board: 0 }],
     ['vm', 'PC-9801VM（V30・10MHz）', { cpu: 'v30', mhz: 10, memory: 0, board: 2 }],
     ['vx', 'PC-9801VX（286・10MHz）', { cpu: '286', mhz: 10, memory: 3, board: 4 }],
     ['ra', 'PC-9801RA・DA（386・20MHz）', { cpu: '386', mhz: 20, memory: 7, board: 4 }],
@@ -93,7 +93,7 @@ export function configOf(s, files = []) {
     const core = coreFor(s, files);
     if (core === 'np21kai' && !isIa32(s.cpu)) s = { ...s, cpu: '386' };     // a CD-ROM drive needs the later machines
     const c = {
-        core, pc_model: 'VX', ...clockOf(s.mhz), ExMemory: Math.min(s.memory, core === 'np21kai' ? 63 : 13), SNDboard: s.board, optMPU98: 0x82,
+        core, pc_model: 'VX', ...clockOf(s.mhz), ExMemory: Math.min(s.memory, core === 'np21kai' ? 63 : 13), SNDboard: s.board, SNDnoROM: s.soundRom === false ? 1 : 0, optMPU98: 0x82,
         // SW2-8 off: GDC at 2.5 MHz; SW3-8 on: V30
         DIPswtch: [0x3E, s.gdc === 5 ? 0x73 : 0xF3, s.cpu === 'v30' ? 0xFB : 0x7B],
     };

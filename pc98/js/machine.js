@@ -77,6 +77,8 @@ export class Machine {
     }
 
     _config(values, name, type, at, size) {
+        if (name === 'DIPswtch') this._dip = at;
+        if (name === 'MEMswtch') this._msw = at;
         const v = values[name];
         if (v === undefined) return;
         const { mod } = this;
@@ -111,6 +113,22 @@ export class Machine {
         return { width, height, stride: 640, data: new Uint8ClampedArray(this.mod.HEAPU8.buffer, p, 640 * height * 4) };
     }
     reset() { this.held.clear(); this.mod._w98_reset(); }
+    /** The text on the screen, line by line; two-byte characters as their codes in <>. */
+    text() {
+        const p = this.mod._w98_text(), t = new Uint16Array(this.mod.HEAPU8.buffer, p, 2000), rows = [];
+        for (let y = 0; y < 25; y++) {
+            let s = '';
+            for (const v of t.subarray(y * 80, y * 80 + 80)) s += v > 255 ? `<${v.toString(16)}>` : v < 32 ? ' ' : String.fromCharCode(v);
+            rows.push(s.trimEnd());
+        }
+        return rows;
+    }
+    /** The DIP switches and the memory switches, as the machine's setup menu left them. */
+    switches() {
+        this.mod._w98_switches();
+        const { HEAPU8 } = this.mod;
+        return { dip: [...HEAPU8.subarray(this._dip, this._dip + 3)], msw: [...HEAPU8.subarray(this._msw, this._msw + 8)] };
+    }
     poweredOff() { return !!this.mod._w98_poweroff(); }
     lamps() { return this.mod._w98_lamps(); }
 
