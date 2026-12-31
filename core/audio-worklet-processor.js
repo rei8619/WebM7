@@ -19,8 +19,8 @@ class RingBufferProcessor extends AudioWorkletProcessor {
         // faster than real-time.
         const MAX_CHUNKS = 8;
 
-        // Playback speed. Other than 1, _pos is the fractional read position
-        // between _prev and _next.
+        // Playback speed. Below 1, _pos is the fractional read position
+        // between _prev and _next; above 1 see _processAtRate.
         this._rate = 1;
         this._pos = 0;
         this._prev = 0;
@@ -59,13 +59,19 @@ class RingBufferProcessor extends AudioWorkletProcessor {
         let i = 0;
         fill: for (; i < buf.length; i++) {
             if (rate > 1) {
-                // Faster: average the samples each output sample
-                // covers (rates above 1 are whole numbers).
-                let sum = 0;
-                for (let k = 0; k < rate; k++) {
+                // Faster: average the samples each output sample covers. At
+                // x1.5 or x2.5 one sample is shared by two outputs: _next
+                // is that sample and _pos the part of it still to be used.
+                let sum = this._next * this._pos;
+                let need = rate - this._pos;
+                this._pos = 0;
+                while (need > 0) {
                     const v = this._take();
                     if (v === null) break fill;
-                    sum += v;
+                    const part = Math.min(1, need);
+                    sum += v * part;
+                    need -= part;
+                    if (part < 1) { this._next = v; this._pos = 1 - part; }
                 }
                 buf[i] = sum / rate;
             } else {

@@ -25,7 +25,7 @@ export {
 } from './fm7.js';
 
 /** Selectable emulation speeds (1 = the real machine). */
-export const SPEEDS = [0.5, 1, 2, 4];
+export const SPEEDS = [0.5, 1, 1.5, 2, 2.5, 3, 4];
 
 // Above x1 a frame is run in slices, so that a slow device drops to the speed
 // it can reach instead of falling behind on frames.

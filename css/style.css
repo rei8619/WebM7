@@ -1628,7 +1628,7 @@ button:disabled {
         border-radius: 6px;
         margin-top: 4px;
     }
-    #mobileBar button {
+    #mobileBar :is(button, select) {
         font-family: inherit;
         font-size: 1.1em;
         padding: 6px 14px;
@@ -1641,8 +1641,8 @@ button:disabled {
         min-width: 44px;
         min-height: 44px;
     }
-    #mobileBar button:active { background: #3a4a6a; }
-    #mobileBar button.active {
+    #mobileBar :is(button, select):active { background: #3a4a6a; }
+    #mobileBar :is(button, select).active {
         background: #0a4a2a;
         color: #00ee77;
         border-color: #00cc66;
@@ -3686,7 +3686,7 @@ body.ui-skin-avsx .hw-kbd-jack { border-color: #7c7b76; }
         background: var(--ui-panel);
         border-color: var(--ui-border);
     }
-    #mobileBar button {
+    #mobileBar :is(button, select) {
         background: var(--ui-panel2);
         border-color: var(--ui-border);
         color: var(--ui-text);
@@ -4232,10 +4232,12 @@ body {
 .recent-row.is-missing .recent-name { color: var(--ui-faint); }
 
 /* モバイルの操作バー: 速度ボタンを足しても幅の狭い画面で文字が収まるようにする */
-#mobileBar button { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+#mobileBar :is(button, select) { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+/* 16px より小さいと、iPhone では押したときに画面が拡大される */
+#mobileBar #mobileSpeed { padding: 0 4px; font-size: 16px; text-align: center; text-align-last: center; }
 @media (max-width: 600px) {
     #mobileBar { gap: 6px; flex-wrap: wrap; }
-    #mobileBar button { font-size: 14px; flex: 1 0 16%; }
+    #mobileBar :is(button, select) { font-size: 14px; flex: 1 0 16%; }
     #mobileBar .mobile-power-switch { flex: 1 0 16%; flex-direction: column; justify-content: center; gap: 5px; min-height: 44px; }
 }
 

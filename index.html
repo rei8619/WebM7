@@ -95,7 +95,10 @@
                     <span class="speed-label">速度</span>
                     <button type="button" class="speed-btn" data-speed="0.5" aria-pressed="false" title="半分の速さ（スロー）">0.5倍</button>
                     <button type="button" class="speed-btn active" data-speed="1" aria-pressed="true" title="実機と同じ速さ">1倍</button>
+                    <button type="button" class="speed-btn" data-speed="1.5" aria-pressed="false" title="1.5倍の速さ">1.5倍</button>
                     <button type="button" class="speed-btn" data-speed="2" aria-pressed="false" title="2倍の速さ">2倍</button>
+                    <button type="button" class="speed-btn" data-speed="2.5" aria-pressed="false" title="2.5倍の速さ">2.5倍</button>
+                    <button type="button" class="speed-btn" data-speed="3" aria-pressed="false" title="3倍の速さ">3倍</button>
                     <button type="button" class="speed-btn" data-speed="4" aria-pressed="false" title="4倍の速さ">4倍</button>
                 </div>
                 <span class="speed-info" id="speedInfo" title="この端末で実際に出ている速さ" hidden></span>
@@ -414,7 +417,7 @@
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
             <button id="mobilePadBtn" title="ゲームパッド" aria-label="ゲームパッド">&#127918;</button>
-            <button id="mobileSpeedBtn" title="動作速度: 押すたびに 1倍 → 2倍 → 4倍 → 0.5倍" aria-label="動作速度 1倍">1倍</button>
+            <select id="mobileSpeed" title="動作速度" aria-label="動作速度"></select>
             <button id="mobileResetBtn" title="Reset">Reset</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
@@ -1939,7 +1942,9 @@ let selectSpeed;
 {
     const speedBtns = [...document.querySelectorAll('#speedToggle .speed-btn')];
     const speedInfo = document.getElementById('speedInfo');
-    const mobileSpeedBtn = document.getElementById('mobileSpeedBtn');
+    const mobileSpeed = document.getElementById('mobileSpeed');
+    for (const v of SPEEDS) mobileSpeed.add(new Option(`速度 ${v}倍`, v));
+    mobileSpeed.value = 1;
     selectSpeed = (speed, keep = true) => {
         fm7.setSpeed(speed);
         if (keep) saveSetting('speed', speed);
@@ -1948,17 +1953,17 @@ let selectSpeed;
             b.classList.toggle('active', on);
             b.setAttribute('aria-pressed', String(on));
         }
-        mobileSpeedBtn.textContent = `${speed}倍`;
-        mobileSpeedBtn.setAttribute('aria-label', `動作速度 ${speed}倍`);
-        mobileSpeedBtn.classList.toggle('active', speed !== 1);
+        mobileSpeed.value = speed;
+        mobileSpeed.classList.toggle('active', speed !== 1);
         speedInfo.hidden = true;
     };
     for (const btn of speedBtns) {
         btn.addEventListener('click', () => selectSpeed(Number(btn.dataset.speed)));
     }
-    // Mobile action bar: one button that steps through the speeds.
-    mobileSpeedBtn.addEventListener('click', () => {
-        selectSpeed(SPEEDS[(SPEEDS.indexOf(fm7.speed) + 1) % SPEEDS.length]);
+    // Mobile action bar: the phone's own list of choices.
+    mobileSpeed.addEventListener('change', () => {
+        selectSpeed(Number(mobileSpeed.value));
+        mobileSpeed.blur();     // キー入力を画面のほうへ戻す
     });
     setInterval(() => {
         const got = fm7.measuredSpeed;
@@ -5350,7 +5355,7 @@ function padCommand(name, on, source) {
     if (!on) return;
     if (name === 'quicksave') quickSave();
     else if (name === 'quickload') quickLoad().catch(console.error);
-    else if (name === 'speed') { document.getElementById('mobileSpeedBtn').click(); say(`動作速度 ${fm7.speed}倍`, 1500); }
+    else if (name === 'speed') { selectSpeed(SPEEDS[(SPEEDS.indexOf(fm7.speed) + 1) % SPEEDS.length]); say(`動作速度 ${fm7.speed}倍`, 1500); }
     else if (name === 'pause') pauseBtn.click();
     else if (name === 'states') {
         if (stateModal.classList.contains('open')) closeStateModal();
