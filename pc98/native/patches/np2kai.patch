@@ -136,8 +136,161 @@ index 0f82efb..46bef85 100755
  	i286c_initreg();
  }
  #endif
+diff --git a/i286c/v30clock.h b/i286c/v30clock.h
+new file mode 100644
+index 0000000..dd3deaf
+--- /dev/null
++++ b/i286c/v30clock.h
+@@ -0,0 +1,147 @@
++/* web98: the time that the instructions take on a V30 (uPD70116).
++ * The core counts the clocks of a 286, which needs about half of them. The
++ * table holds what a V30 needs more, from NEC's list of clocks: word data at
++ * even addresses, the time of the address calculation is in it.
++ * Included by v30patch.c, which sets V30_CS and V30_OP. */
++
++enum { V_S, V_M, V_G, V_J, V_P, V_R };	/* simple, modrm, group, jump, prefix, repeat */
++#define	S(a)	{V_S, a, 0}
++#define	M(r, m)	{V_M, r, m}
++#define	G(n)	{V_G, n, 0}
++#define	J(a, n)	{V_J, a, n}
++#define	ALU		M(0, 9), M(0, 9), M(0, 4), M(0, 4), S(1), S(1)
++#define	X8(a)	a, a, a, a, a, a, a, a
++
++static const UINT8 v30clk[256][3] = {
++	ALU, S(5), S(3),						ALU, S(5), S(0),
++	ALU, S(5), S(3),						ALU, S(5), S(3),
++	ALU, {V_P}, S(0),						ALU, {V_P}, S(0),
++	ALU, {V_P}, S(4),						M(0, 5), M(0, 5), M(0, 5), M(0, 5), S(1), S(1), {V_P}, S(4),
++	X8(S(0)),								X8(S(0)),
++	X8(S(5)),								X8(S(3)),
++	S(18), S(24), M(0, 5), S(0), S(0), S(0), S(0), S(0),
++	S(5), M(12, 18), S(4), M(12, 18), S(3), S(3), S(5), S(5),
++	X8(J(7, 1)),							X8(J(7, 1)),
++	G(0), G(0), G(0), G(0), M(0, 4), M(0, 4), M(0, 11), M(0, 11),
++	M(0, 6), M(0, 6), M(0, 6), M(0, 6), M(0, 7), S(1), M(0, 6), M(3, 12),
++	X8(S(0)),								S(0), S(2), S(8), S(0), S(5), S(3), S(1), S(1),
++	S(5), S(5), S(6), S(6), S(6), S(6), S(5), S(5),
++	S(1), S(1), S(4), S(4), S(2), S(2), S(0), S(0),
++	X8(S(2)),								X8(S(2)),
++	M(2, 11), M(2, 11), S(9), S(4), M(15, 15), M(15, 15), M(2, 8), M(2, 8),
++	S(4), S(1), S(9), S(6), S(15), S(15), S(0), S(0),
++	M(0, 9), M(0, 9), M(2, 11), M(2, 11), S(0), S(0), S(0), S(4),
++	X8(S(0)),
++	J(6, 1), J(6, 1), J(5, 1), J(5, 1), S(4), S(4), S(5), S(5),
++	S(9), S(5), S(4), S(5), S(3), S(3), S(5), S(5),
++	S(0), S(0), {V_R}, {V_R}, S(0), S(0), G(1), G(2),
++	S(0), S(0), S(0), S(0), S(0), S(0), G(3), G(4)};
++
++/* by the middle bits of modrm: register, memory */
++static const UINT8 v30clk_group[5][8][2] = {
++	{{1, 11}, {1, 11}, {1, 11}, {1, 11}, {1, 11}, {1, 11}, {1, 11}, {1, 6}},	/* 80-83 */
++	{{2, 5}, {0, 0}, {0, 9}, {0, 9}, {9, 12}, {23, 26}, {5, 8}, {15, 18}},	/* F6 */
++	{{2, 5}, {0, 0}, {0, 9}, {0, 9}, {9, 12}, {23, 26}, {3, 6}, {16, 19}},	/* F7 */
++	{{0, 9}, {0, 9}},															/* FE */
++	{{0, 9}, {0, 9}, {7, 12}, {15, 15}, {4, 9}, {16, 16}, {5, 13}, {0, 0}}};	/* FF */
++
++/* repeated: first, each, and the 286's share of the time in eighths */
++static const UINT8 v30clk_string[6][3] = {
++	{6, 4, 4}, {2, 5, 5}, {0, 0, 8}, {3, 1, 6}, {2, 5, 4}, {2, 2, 6}};	/* A4 movs, cmps, test, stos, lods, scas */
++
++#undef S
++#undef M
++#undef G
++#undef J
++#undef ALU
++#undef X8
++
++static void v30_repeat(UINT opcode, UINT32 adr) {
++
++	const UINT8	*c;
++	UINT		op;
++	UINT		cx;
++	SINT32		remain;
++	SINT32		share;
++
++	do {
++		op = i286_memoryread(adr++);
++	} while((op & 0xe7) == 0x26);
++	if ((op < 0xa4) || (op > 0xaf)) {
++		V30_OP(opcode);
++		return;
++	}
++	/* the string runs until the clocks are used up: give it as many as it would get done */
++	c = v30clk_string[(op - 0xa4) >> 1];
++	cx = I286_CX;
++	remain = I286_REMCLOCK;
++	share = (remain * c[2]) >> 3;
++	if (share < 1) {
++		share = 1;
++	}
++	I286_REMCLOCK = share;
++	V30_OP(opcode);
++	I286_REMCLOCK += remain - share - ((cx - I286_CX) & 0xffff) * c[1];
++	if (!I286_CX) {
++		I286_REMCLOCK -= c[0];
++	}
++}
++
++static void v30_execute(void) {
++
++	UINT32		adr;
++	UINT		op;
++	UINT		first;
++	UINT		modrm;
++	SINT32		before;
++	const UINT8	*c;
++
++	adr = V30_CS + I286_IP;
++	op = i286_memoryread(adr);
++	I286_IP++;
++	first = op;
++	c = v30clk[op];
++	if (c[0] == V_S) {
++		V30_OP(op);
++		I286_REMCLOCK -= c[1];
++		return;
++	}
++	if (c[0] == V_R) {
++		v30_repeat(op, adr + 1);
++		return;
++	}
++	before = 0;
++	while(c[0] == V_P) {
++		op = i286_memoryread(++adr);
++		c = v30clk[op];
++		before += 2;
++		if (before > 16) {
++			break;
++		}
++	}
++	switch(c[0]) {
++		case V_M:
++			modrm = i286_memoryread(adr + 1);
++			V30_OP(first);
++			I286_REMCLOCK -= before + c[(modrm >= 0xc0) ? 1 : 2];
++			break;
++
++		case V_G:
++			modrm = i286_memoryread(adr + 1);
++			V30_OP(first);
++			I286_REMCLOCK -= before + v30clk_group[c[1]][(modrm >> 3) & 7][(modrm >= 0xc0) ? 0 : 1];
++			break;
++
++		case V_J:			/* 7 or 8 clocks when it jumps */
++			modrm = I286_REMCLOCK;
++			V30_OP(first);
++			modrm -= I286_REMCLOCK;
++			I286_REMCLOCK -= before + ((modrm >= 7) ? c[1] : c[2]);
++			break;
++
++		default:
++			V30_OP(first);
++			I286_REMCLOCK -= before + ((c[0] == V_S) ? c[1] : 0);
++			break;
++	}
++}
 diff --git a/i286c/v30patch.c b/i286c/v30patch.c
-index 5c890aa..e431bde 100755
+index 5c890aa..e25dd79 100755
 --- a/i286c/v30patch.c
 +++ b/i286c/v30patch.c
 @@ -273,7 +273,7 @@ I286FN v30shift_ea8_data8(void) {			// C0:	shift	EA8, DATA8
@@ -185,6 +338,77 @@ index 5c890aa..e431bde 100755
  			{0xc0, v30shift_ea8_data8},		// C0:	shift	EA8, DATA8
  			{0xc1, v30shift_ea16_data8},	// C1:	shift	EA16, DATA8
  			{0xd2, v30shift_ea8_cl},		// D2:	shift EA8, cl
+@@ -932,17 +932,18 @@ void v30c_initreg(void) {
+ }
+ #endif
+ 
+-void v30c(void) {
++#define	V30_CS		CS_BASE
++#define	V30_OP(n)	v30op[(n)]()
++#include	"v30clock.h"
+ 
+-	UINT	opcode;
++void v30c(void) {
+ 
+ 	if (I286_TRAP) {
+ 		do {
+ #if defined(ENABLE_TRAP)
+ 			steptrap(CPU_CS, CPU_IP);
+ #endif
+-			GET_PCBYTE(opcode);
+-			v30op[opcode]();
++			v30_execute();
+ 			if (I286_TRAP) {
+ 				i286c_interrupt(1);
+ 			}
+@@ -954,8 +955,7 @@ void v30c(void) {
+ #if defined(ENABLE_TRAP)
+ 			steptrap(CPU_CS, CPU_IP);
+ #endif
+-			GET_PCBYTE(opcode);
+-			v30op[opcode]();
++			v30_execute();
+ 			dmav30();
+ 		} while(I286_REMCLOCK > 0);
+ 	}
+@@ -964,21 +964,17 @@ void v30c(void) {
+ #if defined(ENABLE_TRAP)
+ 			steptrap(CPU_CS, CPU_IP);
+ #endif
+-			GET_PCBYTE(opcode);
+-			v30op[opcode]();
++			v30_execute();
+ 		} while(I286_REMCLOCK > 0);
+ 	}
+ }
+ 
+ void v30c_step(void) {
+ 
+-	UINT	opcode;
+-
+ 	I286_OV = I286_FLAG & O_FLAG;
+ 	I286_FLAG &= ~(O_FLAG);
+ 
+-	GET_PCBYTE(opcode);
+-	v30op[opcode]();
++	v30_execute();
+ 
+ 	I286_FLAG &= ~(O_FLAG);
+ 	if (I286_OV) {
+diff --git a/io/iocore.c b/io/iocore.c
+index 2d89b85..c899b42 100755
+--- a/io/iocore.c
++++ b/io/iocore.c
+@@ -882,3 +882,9 @@ UINT32 IOINPCALL iocore_inp32(UINT port) {
+ 	return(ret + (iocore_inp16(port+2) << 16));
+ }
+ 
++/* web98: the time of an access to a port, in clocks */
++void iocore_setbusclock(UINT clock) {
++
++	iocore.busclock = clock;
++}
++
 diff --git a/io/iocore.h b/io/iocore.h
 index 58269b8..5666e0e 100755
 --- a/io/iocore.h
@@ -274,6 +498,29 @@ index 9b7d2e6..3be00a8 100755
  	sound_streamregist(&opl3->oplgen, (SOUNDCB)oplgen_getpcm);
  
  	restore(opl3);
+diff --git a/sound/opna.c b/sound/opna.c
+index 976688d..0477b44 100755
+--- a/sound/opna.c
++++ b/sound/opna.c
+@@ -421,6 +421,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+ #endif	/* SUPPORT_FMGEN */
+ }
+ 
++extern UINT8 w98_sounded;
++
+ /**
+  * Writes register (Inner)
+  * @param[in] opna The instance
+@@ -461,6 +463,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+ 	{
+ 		if (nAddress == 0x28)
+ 		{
++			if (cData & 0xf0) {
++				w98_sounded = 1;		/* web98 */
++			}
+ 			cChannel = cData & 0x0f;
+ 			if (cChannel < 8)
+ 			{
 diff --git a/sound/pcm86c.c b/sound/pcm86c.c
 index 2c7de4f..6b9fc8a 100755
 --- a/sound/pcm86c.c
@@ -288,10 +535,29 @@ index 2c7de4f..6b9fc8a 100755
  /* 32,24,16,12, 8, 6, 4, 3 - 最少公倍数: 96 */
  /*  3, 4, 6, 8,12,16,24,32 */
 diff --git a/sound/psggenc.c b/sound/psggenc.c
-index 18deadc..79f7866 100755
+index 18deadc..fc1cad0 100755
 --- a/sound/psggenc.c
 +++ b/sound/psggenc.c
-@@ -123,7 +123,6 @@ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
+@@ -86,6 +86,8 @@ void psggen_restore(PSGGEN psg) {
+ 	}
+ }
+ 
++extern UINT8 w98_sounded;		/* web98: something has been played */
++
+ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
+ 
+ 	UINT	ch;
+@@ -96,6 +98,9 @@ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
+ 		sound_sync();
+ 	}
+ 	((UINT8 *)&psg->reg)[reg] = value;
++	if ((reg >= 8) && (reg <= 10) && (value & 0x1f)) {
++		w98_sounded = 1;
++	}
+ 	switch(reg) {
+ 		case 0:
+ 		case 1:
+@@ -123,7 +128,6 @@ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
  
  		case 7:
  			psg->mixer = ~value;
@@ -299,7 +565,7 @@ index 18deadc..79f7866 100755
  //			TRACEOUT(("psg %x 7 %d", (long)psg, value));
  			break;
  
-@@ -138,7 +137,6 @@ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
+@@ -138,7 +142,6 @@ void psggen_setreg(PSGGEN psg, UINT reg, REG8 value) {
  				psg->tone[ch].pvol = psggencfg.volume + (value & 15);
  			}
  			psg->tone[ch].puchi = psggencfg.puchidec;

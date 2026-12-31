@@ -94,7 +94,17 @@ export class Machine {
     // ---- running
 
     get frameSeconds() { return this.mod._w98_frame_seconds(); }
-    frame(draw) { this.mod._w98_frame(draw ? 1 : 0); }
+    frame(draw) {
+        const { mod, opening: o } = this, usual = this.config.clk_hold || 0;
+        if (o && o.left === undefined && mod._w98_has_sounded()) { o.left = o.seconds; mod._w98_wait(o.hold, usual); }
+        else if (o && o.left !== undefined && (o.left -= this.frameSeconds) <= 0) this._openingEnds();
+        mod._w98_frame(draw ? 1 : 0);
+    }
+    _openingEnds() {
+        const usual = this.config.clk_hold || 0;
+        if (this.opening && this.opening.left !== undefined) this.mod._w98_wait(usual, usual);
+        this.opening = null;
+    }
     /** Samples of the last frame, left and right in turn. Valid until the next frame. */
     get pcm() {
         const p = this.mod._w98_pcm() >> 1;
@@ -112,7 +122,16 @@ export class Machine {
         const width = this.mod._w98_width(), height = this.mod._w98_height();
         return { width, height, stride: 640, data: new Uint8ClampedArray(this.mod.HEAPU8.buffer, p, 640 * height * 4) };
     }
-    reset() { this.held.clear(); this.mod._w98_reset(); }
+    /**
+     * opening: { seconds, hold } or null. From the first note on, the CPU waits for a part of the
+     * time (hold / 65536) until the seconds are over: for tunes that a fast machine cuts short.
+     */
+    reset(opening = null) {
+        this._openingEnds();
+        this.held.clear();
+        this.mod._w98_reset();
+        this.opening = opening;
+    }
     /** The text on the screen, line by line; two-byte characters as their codes in <>. */
     text() {
         const p = this.mod._w98_text(), t = new Uint16Array(this.mod.HEAPU8.buffer, p, 2000), rows = [];
@@ -300,6 +319,7 @@ export class Machine {
     /** Put a state back. All its disks must be known (addDisk). */
     load(state) {
         if (state.version !== STATE_VERSION) throw new Error('state: other version');
+        this._openingEnds();
         for (const d of state.disks) if (!this.disks.has(d.id)) throw new Error('state: disk missing: ' + d.name);
         const { mod } = this;
         const put = () => {
@@ -318,6 +338,7 @@ export class Machine {
         this.slots = { fdd: [...state.slots.fdd], hdd: [...state.slots.hdd], cd: [...(state.slots.cd || [null])] };
         for (let i = 0; i < 2; i++) this._bindHdd(i);
         if (mod._w98_state_load() < 0) throw new Error('state: could not be read');
+        this.mod._w98_wait(this.config.clk_hold || 0, this.config.clk_hold || 0);     // it may be from the first tune
         for (const code of state.keys) mod._w98_key_break(code);
         for (const id of [...this.disks.keys()]) this._forget(id);
     }

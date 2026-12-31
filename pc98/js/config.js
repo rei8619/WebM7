@@ -72,7 +72,7 @@ const KAI_IMAGES = /\.(nfd|dcp|dcu|fdd|dip|fim|hdn|hds|slh|vhd|cue|ccd|cdm|mds|n
 export const needsKai = (file) => KAI_IMAGES.test(file);
 export const isCd = (file) => /\.(cue|ccd|cdm|mds|nrg|iso)$/i.test(file);
 
-export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false, soundRom: true };
+export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false, soundRom: true, opening: 'auto' };
 
 /** A quick choice: what a machine of that time was. */
 export const PRESETS = [
@@ -102,4 +102,30 @@ export function configOf(s, files = []) {
     if (isIa32(s.cpu)) [c.cpu_fami, c.cpu_mode, c.cpu_step, c.cpu_feat] = IA32[s.cpu];
     if (core === 'np21kai') { c.cpu_f_ex = 0; c.ide_type = [1, 1, 2, 0]; }
     return c;
+}
+
+// ---- the first tune
+
+/** Games whose first tune ends early on a fast machine, and how long it lasts in seconds. */
+const OPENINGS = [{ seconds: 4.9, title: /メルヘン[・\s]*(ヴェ|ベ|ヴ)ー?ル|m[aä]rchen[\s_-]*ve[ir]l/i, boot: 0xb4e50799 }];      // boot: crc32 of the first sector
+export const openingFor = (title, boot) => (OPENINGS.find((o) => (title && o.title.test(title.normalize('NFKC'))) || o.boot === boot) || { seconds: 0 }).seconds;
+/** What Machine.reset() takes: the CPU goes as slow as an early machine for this time. */
+export function openingOf(s, known) {
+    const seconds = s.opening === 'auto' || s.opening === undefined ? known : s.opening;
+    const { clk_base, clk_mult, clk_hold } = clockOf(s.mhz), slow = 1e6 * (s.cpu === 'v30' ? 3 : s.cpu === '286' ? 1.5 : s.mhz > 25 ? 6 : 2);
+    const hold = Math.round((1 - slow / (clk_base * clk_mult)) * 65536);
+    return seconds && hold > clk_hold ? { seconds, hold } : null;
+}
+/** crc32 of the first sector of a floppy image, from its first 4 KB. */
+export function bootSum(head, d88) {
+    let at = 0, size = 1024;
+    if (d88) {
+        const v = new DataView(head.buffer, head.byteOffset, head.byteLength);
+        at = v.getUint32(0x20, true) + 16;
+        if (at + 1024 > head.length) return 0;
+        size = v.getUint16(at - 2, true);
+    }
+    let c = -1;
+    for (const b of head.subarray(at, at + size)) { c ^= b; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); }
+    return (c ^ -1) >>> 0;
 }

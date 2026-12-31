@@ -3,7 +3,7 @@ import { Machine, Rewind, STATE_VERSION } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
-import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32 } from './config.js';
+import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
 import { takeCds } from './cd.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
@@ -154,6 +154,13 @@ async function loadDisk(m, id, pages, size) {
     return m.addDisk(id, info.file, bytes, pages || stored, size || info.size);
 }
 const putIn = (m, kind, drive, id) => { if (kind === 'fdd') m.setFdd(drive, id); else if (kind === 'hdd') m.setHdd(drive, id); else m.setCd(id); };
+/** How long the first tune of this game needs a slow machine: 0 for nearly all. */
+async function knownOpening() {
+    const id = settings.drives.fdd[0], d = id && await store.get('disks', id);
+    if (!d) return 0;
+    const image = await store.get('images', id);
+    return openingFor(d.name, image ? bootSum(new Uint8Array(await image.slice(0, 4096).arrayBuffer()), /\.(d88|88d|d98|98d)$/i.test(d.file)) : 0);
+}
 /** Switch on with what is in the drives. */
 async function boot(help = false) {
     await findGame();
@@ -171,7 +178,7 @@ async function boot(help = false) {
     }
     saveSettings();
     sound.machineReset();
-    m.reset();
+    m.reset(openingOf(options, await knownOpening()));
     played = game;
     playedBefore = stateGame(game);
     keepLastAuto(other);
@@ -1177,6 +1184,7 @@ function fillSettings() {
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
     $('quickload').checked = !!options.quickload;
+    $('opening').value = String(options.opening ?? 'auto');
     $('sound-rom').checked = options.soundRom !== false;
     $('sound-rom').disabled = !options.board;
     $('setup-line').hidden = !options.dip;
@@ -1207,6 +1215,7 @@ $('mhz').onchange = () => {
     again({ mhz: Math.round(v * 1000) / 1000 });
 };
 $('quickload').onchange = () => { setOptions({ quickload: $('quickload').checked }); loading = 0; showMachine(); };
+$('opening').onchange = () => { const v = $('opening').value; setOptions({ opening: v === 'auto' ? v : +v }); showMachine(); toast('次のリセットから効きます'); };
 $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
 $('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });

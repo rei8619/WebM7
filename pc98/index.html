@@ -110,6 +110,8 @@
       <p id="game-line" class="hint"></p>
       <label><input type="checkbox" id="quickload"> ディスクの高速読み込み</label>
       <p class="hint">ディスクを読んでいる間だけ、自動で早回しにします。ゲームごとに覚え、再起動はしません。読みながら曲や動画を流すゲーム、コピーガードのあるゲームでは、曲が速くなったり動かなくなったりすることがあります。その時は切ってください。</p>
+      <label>最初の曲の間だけ、CPUを遅くする <select id="opening"><option value="auto">自動（わかっているゲームだけ）</option><option value="0">しない</option><option value="3">3秒</option><option value="5">5秒</option><option value="7">7秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option></select></label>
+      <p class="hint">CPUが速いと、起動して最初の曲が途中で切れるゲームがあります。最初の音が鳴ってから、この秒数だけCPUを遅くして、あとは元の速さに戻します。「自動」は、メルヘンヴェールの時だけ働きます。ゲームごとに覚え、次のリセットから効きます。</p>
       <h2>本体の設定</h2>
       <p class="hint">ここから下を変えると本体が再起動します。先にセーブしてください。</p>
       <label>機種のめやす <select id="preset"></select></label>

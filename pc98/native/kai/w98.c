@@ -190,6 +190,15 @@ API int w98_lamps(void) { int r = (int)w98_access; w98_access = 0; return r; }
 /* ---- settings: the page gives each value that it wants to be different */
 
 UINT32 w98_hold;	/* the part of the time that the CPU waits, 0 to 65535 */
+UINT8 w98_sounded;	/* the FM or the SSG has played since the reset */
+API int w98_has_sounded(void) { return w98_sounded; }
+void iocore_setbusclock(UINT clock);
+/* Let the CPU wait for more of the time, for a while. The ports are as slow as the CPU is. */
+API void w98_wait(UINT32 hold, UINT32 usual) {
+	UINT32 clock = (UINT32)(((UINT64)pccore.multiple * (65536 - hold)) / (65536 - usual));
+	w98_hold = hold;
+	iocore_setbusclock(clock ? clock : 1);
+}
 enum { T_STR, T_BYTES, T_U8, T_U16, T_U32, T_BOOL };
 static const struct { const char *name; int type; void *at; int size; } s_settings[] = {
 	{"fontfile", T_STR, np2cfg.fontfile, sizeof(np2cfg.fontfile)},
@@ -271,6 +280,7 @@ API void w98_reset(void) {
 	keystat_allrelease();
 	pccore_cfgupdate();
 	pccore_reset();
+	w98_sounded = 0;
 }
 
 /* The text of the screen: 80 x 25 words, characters in the machine's codes. */

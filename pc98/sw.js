@@ -1,5 +1,5 @@
 // Works without a network once it was opened. Its scope is this folder only.
-const PREFIX = 'web98-', CACHE = `${PREFIX}14`;
+const PREFIX = 'web98-', CACHE = `${PREFIX}15`;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
     ...['app', 'audio', 'audio-worklet', 'cd', 'config', 'keys', 'machine', 'midistate', 'pads', 'romaji', 'roms', 'store', 'synth-worker'].map((n) => `js/${n}.js`),
     ...['np2', 'np2kai', 'np21kai', 'mt32', 'sc55'].flatMap((n) => [`wasm/${n}.js`, `wasm/${n}.wasm`]), 'wasm/font.bmp'];
