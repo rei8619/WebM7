@@ -640,7 +640,7 @@
         <div class="sp-section" data-section="library">
             <h3 class="sp-section-toggle">Library<span class="help-icon" data-help="help-library" title="Library パネルのヘルプ">?</span></h3>
             <div class="sp-row">
-                <input type="file" id="libImportFile" accept=".d77,.D77,.2d,.2D,.t77,.T77" title="PC の D77 / 2D / T77 ファイルを Library（ブラウザ内の棚）に取り込みます">
+                <input type="file" id="libImportFile" multiple accept=".d77,.D77,.2d,.2D,.t77,.T77" title="PC の D77 / 2D / T77 ファイルを Library（ブラウザ内の棚）に取り込みます（まとめて選べます）">
                 <button id="libNewBlank2D" title="新規 論理フォーマット済 2D ディスク (320KB・すぐ書き込み可)">＋2D</button>
                 <button id="libNewBlank2DD" title="新規 論理フォーマット済 2DD ディスク (640KB・すぐ書き込み可)">＋2DD</button>
             </div>
@@ -1162,9 +1162,9 @@
         <ul>
         <li>ファイル選択で <code>.d77</code> / <code>.2d</code> を読み込み、<strong>Eject</strong> で取り出し</li>
         <li><strong>最近使ったファイル</strong> — 一度読み込んだファイルは履歴に残り、次に「ファイルを選択」を押すと先に一覧が開きます。行を押すだけで同じファイルを再度セットできます（Drive 0 / 1 で共通の一覧。Library から挿入したものも含まれます）。「Choose a new file…」でファイル選択ダイアログ、「✎」で表示名（メモ）、「×」で 1 件削除、「Clear history」で全消去。↑ / ↓ と Enter でも選べます</li>
-        <li>履歴は PC のファイルへの参照と、開いた時点の中身の控えをブラウザ内に保存します（ディスク・テープそれぞれ 20 件まで。テープの WAV は中身を控えません）。参照を保持できるブラウザでは履歴から開くたびに PC の最新のファイルを読み直し（権限の確認が出ることがあります）、読み直せないときは開いた時点の控えが残っていればそこから復元します。<strong>履歴の中身は BASIC からの書き込みで更新されず、PC のファイルへ書き戻されることもありません</strong></li>
+        <li>履歴は PC のファイルへの参照と、開いた時点の中身の控えをブラウザ内に保存します（ディスク・テープそれぞれ 100 件まで。テープの WAV は中身を控えません）。参照を保持できるブラウザでは履歴から開くたびに PC の最新のファイルを読み直し（権限の確認が出ることがあります）、読み直せないときは開いた時点の控えが残っていればそこから復元します。<strong>履歴の中身は BASIC からの書き込みで更新されず、PC のファイルへ書き戻されることもありません</strong></li>
         <li><strong>Clear Disk Cache</strong> ボタンは、ブラウザにキャッシュしたディスクイメージ・ファイル参照と、最近使ったファイルの履歴（ディスク・テープ）を消去します。ドライブのディスクも取り出され、未保存の変更は失われます（ROM と Library は残ります）</li>
-        <li><code>SAVE "0:NAME"</code> / <code>SAVEM</code> で書き込まれた内容はブラウザ内にのみ反映されます。PC へ書き出すのは <strong>Save</strong> ボタン（<code>.d77</code>。Library の項目は <strong>Exp</strong>）を押したときだけです。</li>
+        <li><code>SAVE "0:NAME"</code> / <code>SAVEM</code> で書き込まれた内容はブラウザ内にのみ反映されます（改造版では、PC のファイルへの参照を持たないドライブなら履歴の控えにも残り、次に開いたときも続きから使えます）。PC へ書き出すのは <strong>Save</strong> ボタン（<code>.d77</code>。Library の項目は <strong>Exp</strong>）を押したときだけです。</li>
         <li>セット中のディスク情報（2D / 2DD、シリンダ数 C・サイド数 H・トラック当たりセクタ数 R・セクタ当たりバイト数 N）をドライブごとに表示</li>
         <li>読み書き中のアクセス状況・動作状態（トラック / セクタ / 状態）は画面下のステータスバーに表示されます</li>
         <li><strong>高速読み込みモード</strong>（既定 ON）: シーク（ヘッド移動）を加速して高速にロードします。OFF にすると実機相当のシーク速度・回転タイミングで動作します</li>
@@ -1922,15 +1922,16 @@ canvas.addEventListener('contextmenu', (e) => {
 // Screenshot
 // =========================================================================
 
-// Emulation speed: always starts at x1. The measured speed is shown only when
+// Emulation speed: kept for the next time. The measured speed is shown only when
 // the device cannot reach the selected one.
 let selectSpeed;
 {
     const speedBtns = [...document.querySelectorAll('#speedToggle .speed-btn')];
     const speedInfo = document.getElementById('speedInfo');
     const mobileSpeedBtn = document.getElementById('mobileSpeedBtn');
-    selectSpeed = (speed) => {
+    selectSpeed = (speed, keep = true) => {
         fm7.setSpeed(speed);
+        if (keep) saveSetting('speed', speed);
         for (const b of speedBtns) {
             const on = Number(b.dataset.speed) === speed;
             b.classList.toggle('active', on);
@@ -2012,12 +2013,19 @@ if (storedVol !== null) {
     fm7.psg.setGain(savedVolume);
     fm7.opn.setGain(savedVolume);
 }
+function applyMute() {
+    fm7.psg.setGain(isMuted ? 0 : savedVolume);
+    fm7.opn.setGain(isMuted ? 0 : savedVolume);
+}
+isMuted = localStorage.getItem('fm7_muted') === '1';
+if (isMuted) applyMute();
 _refreshVolUI();
 
 volumeSlider.addEventListener('input', () => {
     const v = parseInt(volumeSlider.value) / 100;
     savedVolume = v;
     isMuted = false;
+    localStorage.removeItem('fm7_muted');
     fm7.psg.setGain(v);
     fm7.opn.setGain(v);
     _refreshVolUI();
@@ -2026,13 +2034,8 @@ volumeSlider.addEventListener('input', () => {
 
 muteBtn.addEventListener('click', () => {
     isMuted = !isMuted;
-    if (isMuted) {
-        fm7.psg.setGain(0);
-        fm7.opn.setGain(0);
-    } else {
-        fm7.psg.setGain(savedVolume);
-        fm7.opn.setGain(savedVolume);
-    }
+    localStorage.setItem('fm7_muted', isMuted ? '1' : '0');
+    applyMute();
     _refreshVolUI();
 });
 
@@ -2407,8 +2410,8 @@ async function libBindingClear(slot) { return dbDelete(STORE_BINDINGS, slot); }
 // Drive 0 / 1 は 'disk' の履歴を共有し、Tape は 'tape'。履歴の中身は開いた
 // 時点のまま更新せず、元ファイルへの書き戻しもしない。
 // =========================================================================
-const RECENT_MAX_ITEMS = 20;                      // 種別ごとの件数の上限
-const RECENT_MAX_DATA_BYTES = 64 * 1024 * 1024;   // 保存する中身の合計の上限
+const RECENT_MAX_ITEMS = 100;                     // 種別ごとの件数の上限
+const RECENT_MAX_DATA_BYTES = 256 * 1024 * 1024;  // 保存する中身の合計の上限
 
 async function recentGetAll() {
     try {
@@ -2533,8 +2536,11 @@ async function recentRecord({ slotKind, fileName, size, slot, handle = null, dat
             if (data && data.byteLength <= RECENT_MAX_DATA_BYTES) newData = data;
         }
         await recentPut(item, newData);
+        // ブラウザが空き容量のために消すことを減らす
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
         await recentEnforceLimits();
         await recentRefreshCounts();
+        return item.id;
     } catch (e) { console.warn('recentRecord failed:', e); }
 }
 
@@ -3244,6 +3250,9 @@ setupIndividualROM(romKanji2Input,   (d) => fm7.loadKanji2ROM(d),  statusKanji2E
         hwUpdateBootMode();
     }
 
+    const speed = await loadSetting('speed');
+    if (SPEEDS.includes(speed)) selectSpeed(speed, false);
+
     // Joystick per-port gamepad assignment (by gamepad.id)
     for (let p = 0; p < 2; p++) {
         const id = await loadSetting(`joyDev${p + 1}Id`);
@@ -3499,6 +3508,7 @@ const _diskModified = [false, false];
 
 async function pickDiskHandle() {
     const [handle] = await window.showOpenFilePicker({
+        id: 'disk-files',   // 前に開いたフォルダーから始める
         types: [{
             description: 'Disk Image',
             accept: { 'application/octet-stream': ['.d77', '.D77', '.2d', '.2D'] },
@@ -3525,9 +3535,47 @@ async function ensureReadPermission(handle) {
 // Read the same file into a drive again (Power on / Reset) without changing
 // which disk of a multi-disk image the user chose for that drive.
 function reloadDiskKeepingSelection(driveNum, data) {
-    const keep = fm7.fdc.getDiskList(driveNum).index;
+    // 開き直した直後で空なら、前に選んでいた面
+    const list = fm7.fdc.getDiskList(driveNum);
+    const saved = _diskIndexSaved[driveNum];
+    const keep = list.names.length ? list.index : saved && saved.name === _diskName[driveNum] ? saved.index : 0;
     return fm7.loadDisk(driveNum, data, keep);
 }
+
+// 複数枚入りの D77 で選んでいる面。ページを開き直しても戻せるように覚えておく
+let _diskIndexSaved = [null, null];
+const _diskIndexReady = loadSetting('diskIndex').then((v) => { if (Array.isArray(v)) _diskIndexSaved = v; }).catch(() => {});
+function rememberDiskIndex(driveNum) {
+    _diskIndexSaved[driveNum] = { name: _diskName[driveNum], index: fm7.fdc.getDiskList(driveNum).index };
+    saveSetting('diskIndex', _diskIndexSaved);
+}
+
+// ディスクへ書き込まれた内容を履歴の控えにも移す（PC のファイルや Library に
+// 紐付かないドライブだけ）。ゲームのセーブが、電源を入れ直したり、ページを
+// 開き直したりしても残る。元のファイルを選び直すと、控えもその内容に戻る。
+const _diskKeptRevision = [null, null];
+function diskRevision(driveNum) {
+    const slots = fm7.fdc.diskSlots[driveNum] || [];
+    return slots.map((d) => d.revision).join();
+}
+async function keepDiskWrites(driveNum) {
+    const id = _diskRecentId[driveNum];
+    if (id == null || !_diskModified[driveNum] || !fm7.fdc.disks[driveNum]) return;
+    const rev = `${id}:${diskRevision(driveNum)}`;
+    if (_diskKeptRevision[driveNum] === rev) return;
+    const data = fm7.saveDiskImage(driveNum);
+    if (!data) return;
+    const item = await recentGet(id);
+    if (!item || await recentPut(item, data) === undefined) return;
+    _diskKeptRevision[driveNum] = rev;
+}
+function diskWritesKept(driveNum) {
+    return _diskRecentId[driveNum] != null
+        && _diskKeptRevision[driveNum] === `${_diskRecentId[driveNum]}:${diskRevision(driveNum)}`;
+}
+// 巻き戻しや状態の読み込みのあとは、版の番号が同じでも中身が違うことがある
+function forgetKeptWrites() { _diskKeptRevision.fill(null); }
+function keepAllDiskWrites() { return Promise.all([keepDiskWrites(0), keepDiskWrites(1)]); }
 
 // Re-read the disk for a given drive from the live FileSystemFileHandle.
 // Called on Reset / Power on so external file updates are picked up.
@@ -3545,6 +3593,7 @@ async function reloadDiskFromHandle(driveNum) {
         }
         const file = await handle.getFile();
         const data = await file.arrayBuffer();
+        await _diskIndexReady;
         const loaded = reloadDiskKeepingSelection(driveNum, data);
         if (loaded) {
             statusEl.textContent = file.name;
@@ -3576,6 +3625,8 @@ async function reloadDiskFromHandle(driveNum) {
 async function reloadDiskFromRecent(driveNum) {
     const id = _diskRecentId[driveNum];
     if (id == null) return false;
+    await _diskIndexReady;
+    await keepDiskWrites(driveNum);
     const statusEl = driveNum === 0 ? diskStatusEl0 : diskStatusEl1;
     const data = await recentGetData(id);
     if (data && reloadDiskKeepingSelection(driveNum, data)) {
@@ -3637,6 +3688,8 @@ async function mountDiskImage(driveNum, fileName, data, { handle = null, note = 
 // Library insert guard; returns false when the user keeps the current disk.
 async function confirmReplaceDisk(driveNum) {
     if (!_diskModified[driveNum]) return true;
+    await keepDiskWrites(driveNum);
+    if (diskWritesKept(driveNum)) return true;      // 履歴の控えに残っている
     const libId = _libBindCache['drive' + driveNum];
     if (libId != null) {
         const prev = await libGet(libId);
@@ -3715,8 +3768,8 @@ function setupDiskInput(fileInput, statusEl, driveNum) {
                 if (!(await confirmReplaceDisk(driveNum))) { fileInput.value = ''; return; }
                 const ok = await mountDiskImage(driveNum, file.name, data);
                 if (ok) {
-                    await recentRecord({ slotKind: 'disk', fileName: file.name, size: data.byteLength,
-                                         slot, data });
+                    _diskRecentId[driveNum] = await recentRecord({ slotKind: 'disk', fileName: file.name,
+                                                                   size: data.byteLength, slot, data }) ?? null;
                 }
             } catch (err) {
                 statusEl.textContent = 'Err';
@@ -3733,6 +3786,7 @@ function setupDiskSelect(sel, driveNum) {
         const idx = parseInt(sel.value, 10);
         fm7.fdc.selectDisk(driveNum, idx);
         updateDiskInfo(driveNum);
+        rememberDiskIndex(driveNum);
     });
 }
 setupDiskSelect(diskSelectEl0, 0);
@@ -4507,32 +4561,36 @@ async function libRestoreBindings() {
 }
 
 // Import a physical file into the library.
-libImportFile.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-        let kind = inferKind(file.name);
-        if (!kind) { alert('対応外の拡張子: ' + file.name); return; }
-        let data = await file.arrayBuffer();
-        let name = file.name;
-        // Raw 2D は D77 へ正規化（ヘッダ付与）して棚に入れる
-        if (kind === '2d') {
-            const d = new FloppyImage();
-            if (!d.parseRaw2D(data)) { alert('2D イメージのパースに失敗しました'); return; }
-            d.name = name.replace(/\.2d$/i, '');
-            data = d.serializeD77();
-            kind = 'd77';
-            name = name.replace(/\.2d$/i, '.d77');
-        }
-        const now = new Date().toISOString();
-        await libAdd({ name, kind, data, size: data.byteLength, created: now, modified: now });
-        await renderLibrary();
-    } catch (err) {
-        console.error('Library import failed:', err);
-        alert('取り込み失敗: ' + (err && err.message || err));
-    } finally {
-        e.target.value = '';
+async function libImportOne(file) {
+    let kind = inferKind(file.name);
+    if (!kind) throw new Error('対応外の拡張子');
+    let data = await file.arrayBuffer();
+    let name = file.name;
+    // Raw 2D は D77 へ正規化（ヘッダ付与）して棚に入れる
+    if (kind === '2d') {
+        const d = new FloppyImage();
+        if (!d.parseRaw2D(data)) throw new Error('2D イメージのパースに失敗しました');
+        d.name = name.replace(/\.2d$/i, '');
+        data = d.serializeD77();
+        kind = 'd77';
+        name = name.replace(/\.2d$/i, '.d77');
     }
+    const now = new Date().toISOString();
+    await libAdd({ name, kind, data, size: data.byteLength, created: now, modified: now });
+}
+libImportFile.addEventListener('change', async (e) => {
+    const failed = [];
+    for (const file of [...e.target.files]) {
+        try {
+            await libImportOne(file);
+        } catch (err) {
+            console.error('Library import failed:', err);
+            failed.push(`${file.name}: ${err && err.message || err}`);
+        }
+    }
+    e.target.value = '';
+    await renderLibrary();
+    if (failed.length) alert('取り込めなかったファイル\n' + failed.join('\n'));
 });
 
 // Create a blank logically-formatted disk and add to library.
@@ -4836,6 +4894,7 @@ powerToggle.addEventListener('change', async () => {
         if (fmCardHint) fmCardHint.style.display = 'none';
         dbgForget();
         fm7.reset();
+        applyRomaji();
         fm7.start(canvas);
         setEmuState('running');
     } else {
@@ -4992,6 +5051,7 @@ async function loadStateEntry(key) {
         await renderLibrary();
         resumeBar.hidden = true;
         fm7.rewindBuffer.clear();
+        forgetKeptWrites();
         fm7.start(canvas);
         setEmuState('running');
         return true;
@@ -5008,9 +5068,9 @@ async function autoSaveState() {
     catch (err) { console.warn('Auto save failed:', err); }
     finally { stateAutoRunning = false; }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveState(); });
-window.addEventListener('pagehide', autoSaveState);
-setInterval(() => { if (emuState === 'running' && !document.hidden) autoSaveState(); }, STATE_AUTO_INTERVAL_MS);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { autoSaveState(); keepAllDiskWrites(); } });
+window.addEventListener('pagehide', () => { autoSaveState(); keepAllDiskWrites(); });
+setInterval(() => { if (emuState === 'running' && !document.hidden) { autoSaveState(); keepAllDiskWrites(); } }, STATE_AUTO_INTERVAL_MS);
 
 async function renderStateList() {
     const rows = [];
@@ -5168,6 +5228,7 @@ function holdRewind(source, on) {
     const active = rewindHolders.size > 0;
     document.getElementById('rewindBtn').classList.toggle('active', active);
     fm7.setRewinding(active);
+    if (!active) forgetKeptWrites();
 }
 {
     const btn = document.getElementById('rewindBtn');
@@ -5197,8 +5258,8 @@ function padCommand(name, on, source) {
     if (name === 'rewind') { holdRewind(source, on); return; }
     if (name === 'break') { if (on) fm7.pressBreak(); else fm7.releaseBreak(); return; }
     if (name === 'fast') {
-        if (on && speedBeforeFast === null) { speedBeforeFast = fm7.speed; selectSpeed(4); }
-        else if (!on && speedBeforeFast !== null) { selectSpeed(speedBeforeFast); speedBeforeFast = null; }
+        if (on && speedBeforeFast === null) { speedBeforeFast = fm7.speed; selectSpeed(4, false); }
+        else if (!on && speedBeforeFast !== null) { selectSpeed(speedBeforeFast, false); speedBeforeFast = null; }
         return;
     }
     if (!on) return;
@@ -5317,13 +5378,18 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
     modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
 }
 
-// ローマ字入力。かなキーが切れている間は、ふつうの英字になる
+// ローマ字入力。かなキーが切れている間は、ふつうの英字になる。
+// 選択は覚えておき、電源を入れたときとリセットのあとに、かなキーごと入れ直す
+let romajiWanted = false;
+function applyRomaji() { if (romajiWanted) fm7.keyboard.setRomaji(true); }
+loadSetting('romaji').then((on) => { if (on === true) { romajiWanted = true; fm7.keyboard.romaji.enabled = true; } });
 {
     const btn = document.getElementById('romajiBtn');
     const kbd = fm7.keyboard;
     let shown = '';
     const refresh = () => {
-        const on = kbd.romajiActive;
+        // 電源が切れている間は、次に入れたときの状態を示す
+        const on = emuState === 'stopped' ? romajiWanted : kbd.romajiActive;
         const text = on && kbd.romaji.pending ? `ローマ字 ${kbd.romaji.pending}` : 'ローマ字';
         if (shown === text + on) return;
         shown = text + on;
@@ -5335,9 +5401,11 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
     setInterval(refresh, 200);
     btn.addEventListener('click', () => {
         btn.blur();     // スペースやリターンでもう一度押されないように
-        if (emuState === 'stopped') { say('電源を入れると使えます', 2000); return; }
-        kbd.setRomaji(!kbd.romajiActive);
-        say(kbd.romajiActive ? 'ローマ字入力: オン（例: ka → カ）' : 'ローマ字入力: オフ', 2000);
+        romajiWanted = emuState === 'stopped' ? !romajiWanted : !kbd.romajiActive;
+        saveSetting('romaji', romajiWanted);
+        if (emuState !== 'stopped') kbd.setRomaji(romajiWanted);
+        else kbd.romaji.enabled = romajiWanted;
+        say(romajiWanted ? 'ローマ字入力: オン（例: ka → カ）' : 'ローマ字入力: オフ', 2000);
         refresh();
     });
 }
@@ -5372,6 +5440,7 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
 // Disk eject
 function setupDiskEject(btn, fileInput, statusEl, driveNum) {
     btn.addEventListener('click', async () => {
+        await keepDiskWrites(driveNum);
         // Confirm if the bound library item has unsaved writes.
         if (_diskModified[driveNum] && _libBindCache['drive' + driveNum] != null) {
             const libId = _libBindCache['drive' + driveNum];
@@ -5473,6 +5542,7 @@ async function restartMachine(keepBreakpoints = false) {
         dbgForget();
         fm7.reset();
     }
+    applyRomaji();
     fm7.start(canvas);
     setEmuState('running');
 }
