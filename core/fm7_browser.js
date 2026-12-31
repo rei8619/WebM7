@@ -35,6 +35,8 @@ const FAST_BUDGET_MS = 12;
 // Rewind: a state every 200 ms, played back one per 50 ms (four times as fast).
 const REWIND_TAKE_MS = 200;
 const REWIND_STEP_MS = 50;
+// A short press goes back at least this many states (2 seconds).
+const REWIND_MIN_STEPS = 10;
 
 export class FM7Browser extends FM7 {
     /**
@@ -69,6 +71,9 @@ export class FM7Browser extends FM7 {
         this.rewindBuffer = new RewindBuffer(this);
         this._rewinding   = false;
         this._rewindMs    = 0;      // since the last state taken or played
+        this._rewindSteps = 0;      // states gone back since the button went down
+        // Called with (seconds gone back, true at the oldest state), and null at the end.
+        this.onRewind     = null;
 
         // Joystick lines of the on-screen pad (active low), added to connector 1
         this.touchPadLines = 0xFF;
@@ -222,8 +227,11 @@ export class FM7Browser extends FM7 {
         this._rewinding = !!on;
         this._rewindMs = on ? REWIND_STEP_MS : 0;
         if (on) {
+            this._rewindSteps = 0;
             this.buzzerOutput(false);
         } else {
+            while (this._running && this._rewindSteps < REWIND_MIN_STEPS && this._rewindOnce());
+            if (this.onRewind) this.onRewind(null);
             this.buzzerOutput(this._buzzerSounding);
             // Keys held at that time are not held now.
             this.keyboard.releaseAllHeld();
@@ -241,8 +249,16 @@ export class FM7Browser extends FM7 {
         this._rewindMs += elapsedMs;
         if (this._rewindMs < REWIND_STEP_MS) return;
         this._rewindMs = 0;
-        this.rewindBuffer.stepBack();
+        this._rewindOnce();
         this.buzzerOutput(false);
+    }
+
+    /** Go back by one state; false when this was the oldest one. */
+    _rewindOnce() {
+        const more = this.rewindBuffer.length > 1;
+        if (this.rewindBuffer.stepBack() && more) this._rewindSteps++;
+        if (this.onRewind) this.onRewind(this._rewindSteps * REWIND_TAKE_MS / 1000, !more);
+        return more;
     }
 
     /** Take a state for rewinding when it is time. */

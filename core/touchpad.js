@@ -118,6 +118,7 @@ export class TouchPad {
         pad.addEventListener('pointerup', end);
         pad.addEventListener('pointercancel', end);
         pad.addEventListener('contextmenu', (e) => e.preventDefault());
+        keepTouch(pad);
     }
 
     _wireButton(el, i) {
@@ -126,9 +127,20 @@ export class TouchPad {
     }
 }
 
+/**
+ * Keep a long touch for the element: without this, iOS may take it for a
+ * scroll, a text selection or a menu and end it early.
+ */
+function keepTouch(el) {
+    for (const type of ['touchstart', 'touchmove']) {
+        el.addEventListener(type, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    }
+}
+
 /** Call `down` while an element is pressed and `up` when it is let go. */
 export function holdButton(el, down, up) {
     let finger = null;
+    keepTouch(el);
     el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (finger !== null || el.disabled) return;

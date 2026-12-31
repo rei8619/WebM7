@@ -4093,6 +4093,7 @@ body {
     body.hw-right .left-col .hw-panel { display: contents; }
     .left-col .stage-main { display: contents; }
     .left-col .stage-main > * { order: 5; }
+    .left-col .stage-main > .quick-row { order: 0; }
     .left-col .stage-main > .screen-container { order: 1; }
     .left-col #mobileBar { order: 2; }
     .left-col #softKbd,
@@ -4232,7 +4233,20 @@ body {
     #mobileBar .mobile-power-switch { flex: 1 0 16%; justify-content: center; }
     #mobileBar .mps-label { display: none; }
 }
-#mobileRewindBtn, #rewindBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* 画面の上のボタン（セーブ・巻き戻し） */
+.quick-row { display: flex; gap: 8px; width: 100%; margin-bottom: 6px; }
+.quick-btn { flex: 1; min-height: 44px; font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--ui-text);
+             background: var(--ui-panel2); border: 1px solid var(--ui-border); border-radius: 8px;
+             user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.quick-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
+#rewindBtn { touch-action: none; }
+.rewind-note { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 6px 12px; border-radius: 6px;
+               font-size: 14px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, 0.8); pointer-events: none; }
+.rewind-note[hidden] { display: none; }
+@media (min-width: 1024px) and (not (any-pointer: coarse)) {
+    .quick-btn { flex: none; min-height: 32px; padding: 2px 16px; }
+}
 
 /* ゲームパッド */
 #touchPad { width: 100%; padding: 12px; background: var(--ui-panel); border: 1px solid var(--ui-border); border-radius: 8px;
@@ -4276,3 +4290,10 @@ body {
 
 .app-mod { margin-left: 8px; font-size: 11px; font-weight: 400; letter-spacing: 0; white-space: nowrap; }
 @media (max-width: 600px) { .app-mod { display: block; margin-left: 0; font-size: 9px; } }
+
+/* 縦持ちのスマホ: 下のボタンやキーを使っていても、上のボタンとゲーム画面は見えたままにする */
+@media (orientation: portrait) and (max-width: 600px) {
+    .left-col .stage-main > .quick-row { position: sticky; top: 0; z-index: 21; margin: 0; padding: 4px 0; background: var(--ui-bg, #ece6d4); }
+    .left-col .stage-main > .screen-container { position: sticky; top: 52px; z-index: 20; }
+    .left-col .stage-main > .screen-container.rot-quarter { position: relative; top: 0; }
+}
