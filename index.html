@@ -409,16 +409,19 @@
         <!-- Mobile Action Bar (hidden on desktop) -->
         <div id="mobileBar">
             <button id="mobileMenuBtn" title="Menu">&#9776;</button>
-            <button id="mobileKbdBtn" title="Keyboard">&#9000;</button>
             <label class="mobile-power-switch" title="電源を入れる / 切る">
                 <input type="checkbox" id="mobilePowerToggle" role="switch" aria-label="電源">
                 <span class="mps-track"><span class="mps-knob"></span></span>
                 <span class="mps-text">電源 <b class="mps-off">切</b><b class="mps-on">入</b></span>
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
-            <button id="mobilePadBtn" title="ゲームパッド" aria-label="ゲームパッド">&#127918;</button>
             <select id="mobileSpeed" title="動作速度" aria-label="動作速度"></select>
             <button id="mobileResetBtn" title="Reset">Reset</button>
+        </div>
+        <!-- パッドとキーボードの切り替え: どちらを出しても位置が動かないよう、両方の上に置く -->
+        <div id="inputSwitch" role="group" aria-label="画面の入力">
+            <button type="button" id="mobilePadBtn" title="画面のゲームパッドを出す / 隠す">&#127918; パッド</button>
+            <button type="button" id="mobileKbdBtn" title="画面のキーボードを出す / 隠す">&#9000; キーボード</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
@@ -5597,6 +5600,7 @@ loadSetting('romaji').then((on) => { if (on === true) { romajiWanted = true; fm7
 }
 
 // 画面のゲームパッド
+let showTouchPad;
 {
     const panel = document.getElementById('touchPad');
     const padBtn = document.getElementById('mobilePadBtn');
@@ -5605,7 +5609,7 @@ loadSetting('romaji').then((on) => { if (on === true) { romajiWanted = true; fm7
     wireTouchPad(touchOutput, el('tpDpad'), {
         a: el('tpA'), b: el('tpB'), s1: el('tpS1'), s2: el('tpS2'), s3: el('tpS3'), s4: el('tpS4'),
     });
-    const show = (on) => {
+    const show = showTouchPad = (on) => {
         panel.hidden = !on;
         padBtn.classList.toggle('active', on);
         if (!on) touchOutput.releaseAll();
@@ -5617,10 +5621,12 @@ loadSetting('romaji').then((on) => { if (on === true) { romajiWanted = true; fm7
         if (on && !document.getElementById('softKbd').hidden) kbdBtn.click();
         show(on);
     });
-    kbdBtn.addEventListener('click', () => {
-        if (!document.getElementById('softKbd').hidden && !panel.hidden) show(false);
-    });
-    if (localStorage.getItem('webm7.ui.pad') === '1') show(true);
+    if (localStorage.getItem('webm7.ui.pad') === '1') {
+        show(true);
+        localStorage.setItem('webm7.ui.vkbd', '0');     // キーボードはあとから自分の設定を見て出る
+        document.getElementById('softKbd').hidden = true;
+        kbdBtn.classList.remove('active');
+    }
 }
 
 // Disk eject
@@ -8021,6 +8027,7 @@ document.getElementById('copyrightYear').textContent =
             const sk = document.getElementById('softKbd');
             if (sk) {
                 const show = sk.hidden;
+                if (show) showTouchPad(false);
                 sk.hidden = !show;
                 kbdBtn.classList.toggle('active', show);
                 localStorage.setItem('webm7.ui.vkbd', show ? '1' : '0');
