@@ -902,13 +902,12 @@ button:disabled {
 /* Library の行内ボタン (▶0 / ▶1 / Exp / Ren / Dup / Del …) は 1 行に多数並ぶので
    側パネルの共通サイズより小さくする (.side-panel button より特異度を高く置く) */
 #libList .lib-row button { font-size: 0.5625rem; }
-/* Library の行の項目名: 残り幅を使い、収まらない分は … で省略する */
+/* Library の行の項目名: 末尾の「A」「B」で見分ける名前が多いので、省略せずに折り返す */
+#libList .lib-row { flex-wrap: wrap; }
 #libList .lib-name {
-    flex: 1;
+    flex: 1 1 100%;      /* ボタンは次の行 */
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 /* ===== パネル内の小さな文字 =====
@@ -2248,7 +2247,7 @@ body:not(.hw-right) .hw-panel { width: 100%; }
     min-width: 0;
     --hw-bottom-h: 216px;
     --hw-bottom-lip-h: 64px;
-    /* ディスク名 (.hw-disk-name) の幅。これより長い名前は省略記号で切る */
+    /* ディスク名 (.hw-disk-name) の幅。これより長い名前は途中を省略する */
     --hw-disk-name-w: 8.5em;
 }
 #hwTower, #hwTowerBand { display: none; }
@@ -2738,7 +2737,7 @@ body.ui-skin-new7 .hw-rocker-well .hw-power-lamp.on {
     min-width: 0;
 }
 .hw-disk-name {
-    /* 長いディスク名は省略記号で切り、前面パネルの幅は変えない */
+    /* 長いディスク名は途中を省略し、前面パネルの幅は変えない */
     flex: 1 1 auto;
     width: var(--hw-disk-name-w);
     min-width: 0;
@@ -2749,6 +2748,10 @@ body.ui-skin-new7 .hw-rocker-well .hw-power-lamp.on {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* 長い名前は途中を省略し、末尾を必ず見せる（hwShowDiskName） */
+.hw-disk-name.split { display: flex; justify-content: flex-end; }   /* 末尾も入らない幅では、左側を切る */
+.hw-disk-name .head { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hw-disk-name .tail { flex: none; }
 .hw-bay.loaded .hw-disk-name { color: var(--hwbar-text, #e8eaee); }
 .hw-drive-num {
     width: 19px;
@@ -4183,11 +4186,8 @@ body {
     flex-direction: column;
     line-height: 1.3;
 }
-.recent-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+.recent-name { overflow-wrap: anywhere; }   /* 省略せずに折り返す */
+.recent-in { font-size: 0.9em; color: var(--ui-ok); font-weight: 700; }
 .recent-meta {
     color: var(--ui-faint);
     font-size: 0.9em;

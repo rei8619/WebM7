@@ -3753,7 +3753,7 @@ function setupDiskInput(fileInput, statusEl, driveNum) {
         if (recentCount('disk') === 0) { pickNew(); return; }
         openRecentPopover({
             slotKind: 'disk', inputEl: fileInput, anchorEl,
-            title: `Drive ${driveNum}: Recent files`,
+            title: `Drive ${driveNum} に入れるディスク`,
             onPickNew: pickNew,
             onOpenItem: (it) => openRecentItem(it, slot),
         });
@@ -3823,8 +3823,14 @@ function recentFormatDate(iso) {
     const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-function recentSlotLabel(slot) {
-    return slot === 'tape' ? 'Tape' : slot === 'drive1' ? 'Drive 1' : 'Drive 0';
+// いま入っているドライブ。前に入れたドライブは紛らわしいので出さない
+function recentInDrives(it) {
+    const libId = (it.source || {}).libId;
+    const inside = [0, 1].filter((d) => fm7.fdc.disks[d] || _diskName[d] ? (
+        libId != null ? _libBindCache['drive' + d] === libId
+            : _diskRecentId[d] != null ? _diskRecentId[d] === it.id
+                : _libBindCache['drive' + d] == null && _diskName[d] === it.fileName) : false);
+    return inside.length ? `<span class="recent-in">Drive ${inside.join(' と ')} に入っています</span>` : '';
 }
 // 取得方法の印: Library / PC のファイル（ハンドル）/ 中身の控え / 名前のみ
 function recentSourceBadge(it) {
@@ -3842,7 +3848,6 @@ function renderRecentRows(list) {
             it.label ? recentEsc(it.label) : '',
             recentFormatDate(it.lastUsed),
             libFormatSize(it.size || 0),
-            recentSlotLabel(it.lastSlot),
         ].filter(Boolean).join(' · ');
         const miss = it.missing
             ? '<span class="recent-missing" title="The file was not found last time">(file missing)</span>'
@@ -3852,6 +3857,7 @@ function renderRecentRows(list) {
               <span class="recent-badge" title="${recentEsc(b.text)}">${b.icon}</span>
               <span class="recent-main">
                 <span class="recent-name" title="${recentEsc(it.fileName)}">${recentEsc(it.fileName)} ${miss}</span>
+                ${it.slotKind === 'tape' ? '' : recentInDrives(it)}
                 <span class="recent-meta">${meta}</span>
               </span>
               <button type="button" data-act="label" title="Set or change the display name (memo)" aria-label="Set display name">✎</button>
@@ -8269,9 +8275,9 @@ function setScaleMode(mode, persist = true) {
             else el.title = 'クリックでディスクを選択';
         });
         const bayName = document.getElementById('hwBayName' + drive);
-        if (bayName) bayName.textContent = loaded ? st : '（空）';
+        if (bayName) hwShowDiskName(bayName, loaded ? _diskName[drive] || st : '', loaded && /\*$/.test(st));
         const towerName = document.getElementById('hwTowerName' + drive);
-        if (towerName) towerName.textContent = `DRIVE ${drive}: ` + (loaded ? st : '空（レバー開）');
+        if (towerName) towerName.textContent = `DRIVE ${drive}: ` + (loaded ? _diskName[drive] || st : '空（レバー開）');
     }
     for (const [el, drive] of [[diskStatusEl0, 0], [diskStatusEl1, 1]]) {
         new MutationObserver(() => hwUpdateDisk(drive))
@@ -8279,6 +8285,22 @@ function setScaleMode(mode, persist = true) {
         hwUpdateDisk(drive);
     }
     hwUpdatePower();
+}
+
+// 前面パネルの狭い欄に、ディスク名の頭と末尾を出す。拡張子は省く。
+// 末尾の「A」「B」や「Disk 2」で見分けるため、省略は途中で行う
+function hwShowDiskName(el, name, modified) {
+    const text = name.replace(/\.(d77|2d|hfe)$/i, '');
+    const chars = Array.from(text);
+    let at = chars.length;
+    for (let w = 0; at > 0 && w < 9; at--) w += /[\x20-\x7E\uFF61-\uFF9F]/.test(chars[at - 1]) ? 1 : 2;
+    const tail = chars.slice(at).join('') + (modified ? ' *' : '');
+    el.title = name;
+    el.classList.toggle('split', at > 0);
+    if (at === 0) { el.textContent = tail || '（空）'; return; }
+    const part = (cls, t) => { const s = document.createElement('span'); s.className = cls; s.textContent = t; return s; };
+    // 両端の空白は、そのままだと消える
+    el.replaceChildren(part('head', chars.slice(0, at).join('')), part('tail', tail.replace(/^ /, '\u00A0')));
 }
 
 // ---- 起動モード (Boot Mode) のハードウェアパネル表示 ---------------------
