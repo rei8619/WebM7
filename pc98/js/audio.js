@@ -113,7 +113,10 @@ export class Sound {
         if (this.node) this.node.port.postMessage({ target: this.target + extra });
     }
     get running() { return !!this.context && this.context.state === 'running' && !!this.node; }
-    pause() { this._still = 0; if (this.context && this.context.state === 'running') this.context.suspend(); }
+    /** It played once on this page, and: it asked for more at the last picture. */
+    get heard() { return this._reports > 0; }
+    get alive() { return this._still === 0; }
+    pause() { this._still = 0.001; this._seen = this._reports; if (this.context && this.context.state === 'running') this.context.suspend(); }
     setVolumes(main, midi) {
         this.volumes = [main, midi];
         if (this.node) this.node.port.postMessage({ gain: [main, midi] });

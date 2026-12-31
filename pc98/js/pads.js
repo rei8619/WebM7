@@ -278,6 +278,7 @@ export class Controller {
         this.mousing = false;       // the mouse mode: the left stick moves the mouse too
         // While set, presses go there (for the settings) and not to the machine.
         this.capture = null;
+        this.blocked = null;        // a function: buttons go there and not to the game
         this.onChange = null;       // a controller came or went
         const wake = () => { if (!this._timer) this._timer = requestAnimationFrame(() => this._poll()); };
         window.addEventListener('gamepadconnected', wake);
@@ -304,10 +305,11 @@ export class Controller {
             const now = on(i);
             if (now === this._down.has(i)) continue;
             if (now) this._down.add(i); else this._down.delete(i);
-            if (this.capture) { if (now) this.capture(i); }
+            if (this.blocked) { if (now) this.blocked(); }
+            else if (this.capture) { if (now) this.capture(i); }
             else this._output.setButton(i, now);
         }
-        if (this.capture) { this._output.releaseAll(); return; }
+        if (this.capture || this.blocked) { this.stick = [0, 0]; this._output.releaseAll(); return; }
         const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
         const r = tilt(pad.axes[2] || 0, pad.axes[3] || 0), l = this.mousing ? tilt(x, y) : [0, 0];
         this.stick = [r[0] + l[0], r[1] + l[1]];

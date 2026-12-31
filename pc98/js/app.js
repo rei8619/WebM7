@@ -348,6 +348,22 @@ function play() {
     requestAnimationFrame(loop);
 }
 let silent = false;             // the phone plays nothing of this page
+let waking = false;             // back from sleep: the game stands still until the sound is there
+let mute = false;               // the user goes on without it
+let wakeTap = 0;
+/** All that is pressed while this is up wakes the sound, and nothing of it reaches the game. */
+function showWake(on) {
+    const w = $('wake');
+    if (on === !w.hidden) return;
+    if (!on && performance.now() - wakeTap < 400) return;       // the rest of the same tap comes after it
+    w.hidden = !on;
+    controller.blocked = on ? wakeSound : null;
+    if (on) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); }
+}
+function wakeSound() {
+    wakeTap = performance.now();
+    sound.tap().catch((e) => failed('音を出せません', e));
+}
 /** Of the last 10 to 20 seconds: does this device keep up? made / asked, and how often the sound broke. */
 let pace = null, paceBefore = null;
 function keepPace(asked, made, work) {
@@ -368,6 +384,10 @@ function loop(now) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     if (silent === sound.watch(dt)) { silent = !silent; banner(); }
+    if (sound.alive) waking = mute = false;
+    const held = sound.heard && !mute && !paused && !asking && !busy;
+    showWake(held && silent);
+    if (held && (waking || !$('wake').hidden)) { sound.idle = true; return; }
     sound.idle = !!(rewindBy.size || paused || busy || asking);
     if (rewindBy.size) { stepBack(now); return; }
     if (paused || busy || asking) return;
@@ -424,7 +444,7 @@ function setPaused(on) {
 }
 function banner() {
     const s = speedNow();
-    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : silent ? '音が止まっています。画面をタップすると鳴ります' : s !== 1 ? `▶ ${s}倍` : '';
+    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : silent && mute ? '音なし（タップすると鳴ります）' : s !== 1 ? `▶ ${s}倍` : '';
     $('banner').textContent = text;
     $('banner').hidden = !text;
 }
@@ -964,6 +984,20 @@ holdButton($('help-tap'), () => { $('help-tap').classList.add('active'); keys.pr
 
 const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet') && !e.target.closest('button');
 const downNow = new Set();
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'contextmenu']) {
+    $('wake').addEventListener(type, (e) => {
+        e.stopPropagation();
+        if (e.cancelable) e.preventDefault();
+        if (type !== 'touchend' && type !== 'pointerup' && type !== 'click') return;
+        if (e.target === $('wake-mute')) { wakeTap = performance.now(); mute = true; banner(); } else wakeSound();
+    }, { passive: false });
+}
+addEventListener('keydown', (e) => {
+    if ($('wake').hidden || e.metaKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) wakeSound();
+}, true);
 addEventListener('keydown', (e) => {
     if (typing(e) || !(e.code in KEY) || !running || e.metaKey) return;
     e.preventDefault();
@@ -1457,7 +1491,7 @@ for (const type of ['touchend', 'pointerup', 'keydown', 'click']) {
 document.addEventListener('visibilitychange', () => {
     last = performance.now();
     if (document.hidden) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); if (running) { keepDisks(); autoSave(false); } sound.pause(); }
-    else if (running) sound.start().catch(() => {});
+    else if (running) { waking = true; sound.start().catch(() => {}); }
 });
 addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false); } });
 
