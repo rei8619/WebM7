@@ -16,17 +16,19 @@ export class Sound {
         this.onModule = null;       // (name | null while starting, error)
         this.onSlow = null;
         this.volumes = [1, 1];
+        this._reports = this._seen = 0;     // of the player: it is alive
+        this._still = 0;            // seconds without one
+        this._rest = 0;             // samples until the module may rest
         this._phase = 0;
         this._last = [0, 0];
     }
 
     /** On every tap and key. An iPhone may leave the sound stopped, or running without going on: then make it anew. */
     tap() {
-        const c = this.context, now = performance.now();
+        const c = this.context;
         if (!c) return this.start();
-        const m = this._mark;
-        if (m && now - m.since > 1000 && c.currentTime === m.time) {
-            this._mark = null;
+        if (this._still > (c.state === 'running' ? 1 : 3)) {
+            this._still = 0;
             this.context = this.node = null;
             this.level = 0;
             c.close().catch(() => {});
@@ -34,8 +36,25 @@ export class Sound {
             if (this._choice) this.openModule(this._choice);    // its line to the old player is gone
             return started;
         }
-        if (!m || c.currentTime !== m.time) this._mark = { since: now, time: c.currentTime };
         return this.running ? Promise.resolve() : this.start();
+    }
+    /**
+     * On every picture, `dt` seconds after the last one: does the player still ask for more?
+     * Time in which the page itself stood still does not count. false = it is silent.
+     */
+    watch(dt) {
+        if (this._reports !== this._seen) { this._seen = this._reports; this._still = 0; return true; }
+        const before = this._still;
+        this._still += Math.min(dt, 0.1);
+        // Without a tap a phone may refuse this, but after a call or a dialog it often does not.
+        if (this.context && this.context.state !== 'running' && Math.floor(before) !== Math.floor(this._still)) this.context.resume().catch(() => {});
+        return this._still < 1.5;
+    }
+    /** Wait until the sound really comes out, so that nothing of a first tune is lost, but not for long. */
+    async ready(ms = 1500) {
+        if (!this.context) return;
+        const seen = this._reports, end = performance.now() + ms;
+        while (this._reports === seen && performance.now() < end) await new Promise((r) => setTimeout(r, 20));
     }
     /** Call it from a tap or a key: phones allow sound only then. */
     async start() {
@@ -54,13 +73,13 @@ export class Sound {
         await context.audioWorklet.addModule(new URL('audio-worklet.js?v=2', this._base));
         if (context !== this.context) return;
         this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
-        this.node.port.onmessage = ({ data }) => { this.level = data; };
+        this.node.port.onmessage = ({ data }) => { this.level = data; this._reports++; };
         this.node.connect(context.destination);
         this.setVolumes(...this.volumes);
         if (this._waiting) { this.node.port.postMessage({ port: this._waiting }, [this._waiting]); this._waiting = null; }
     }
     get running() { return !!this.context && this.context.state === 'running' && !!this.node; }
-    pause() { this._mark = null; if (this.context && this.context.state === 'running') this.context.suspend(); }
+    pause() { this._still = 0; if (this.context && this.context.state === 'running') this.context.suspend(); }
     setVolumes(main, midi) {
         this.volumes = [main, midi];
         if (this.node) this.node.port.postMessage({ gain: [main, midi] });
@@ -78,7 +97,10 @@ export class Sound {
         for (const e of midi) this.midi.feed(e & 255);
         const out = speed === 1 ? new Int16Array(pcm) : this._resample(pcm, speed);
         const count = out.length / 2;
-        if (this.worker && this.module) {
+        // A game without MIDI must not pay for the module.
+        if (midi.length) this._rest = Infinity;
+        if (this.worker && this.module && this._rest > 0) {
+            this._rest -= count;
             const events = speed === 1 ? midi : midi.map((e) => ((((e >>> 8) / speed) | 0) << 8) | (e & 255));
             this.worker.postMessage({ type: 'frame', at: this.at, count, events, sent: Date.now(), heard: this.running });
         }
@@ -130,6 +152,7 @@ export class Sound {
     /** Bring the module to what `this.midi` says. */
     restoreModule(fresh = false) {
         if (!this.worker || !this.module) return;
+        this._rest = Infinity;
         const { sysex } = this.midi;
         const told = this._told;
         // The settings by SysEx only when they are others than before: it takes time.
@@ -148,6 +171,7 @@ export class Sound {
     /** The machine was switched on again. The module keeps its settings, as a real one does. */
     machineReset() {
         this.hushModule();
+        this._rest = RATE * 5;
         const { sysex, sysexBytes } = this.midi;
         this.midi.clear();
         this.midi.sysex = sysex;

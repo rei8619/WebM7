@@ -163,3 +163,5 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
 #start button { max-width: 92%; overflow-wrap: anywhere; }
 #toast { max-width: 94%; overflow-wrap: anywhere; }
 #state-game { flex: 1 1 0; min-width: 0; } #sheet label:has(#state-game) { margin-bottom: 10px; }
+dialog.ask { max-width: min(360px, 88vw); padding: 16px; border-radius: 12px; border: 1px solid var(--accent); background: #15181c; color: inherit; font-size: 15px; }
+dialog.ask::backdrop { background: #000a; } dialog.ask p { margin: 0 0 14px; } dialog.ask .buttons { display: flex; gap: 8px; margin: 0; } dialog.ask button { flex: 1; padding: 10px; }

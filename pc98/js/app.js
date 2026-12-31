@@ -39,6 +39,20 @@ function failed(what, e, room = '') {
     const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message));
     toast(full ? `端末の空き容量が足りません。${room}` : `${what}（${(e && e.message) || e}）`, 6000);
 }
+/** A question on the page itself. confirm() stops the sound of some phones, and nothing starts it again. */
+let asking = false;
+function ask(text) {
+    return new Promise((done) => {
+        const box = el('dialog', '', { className: 'ask' }), b = el('div', '', { className: 'buttons' });
+        asking = true;
+        const end = (yes) => { asking = false; box.close(); box.remove(); if (yes) sound.start().catch(() => {}); done(yes); };
+        b.append(el('button', 'やめる', { type: 'button', onclick: () => end(false) }), el('button', 'はい', { type: 'button', className: 'on', onclick: () => end(true) }));
+        box.append(el('p', text), b);
+        box.oncancel = (e) => { e.preventDefault(); end(false); };
+        document.body.append(box);
+        box.showModal();
+    });
+}
 const time = (t) => new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const bytesText = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 
@@ -177,8 +191,10 @@ async function boot(help = false) {
         }
     }
     saveSettings();
+    const opening = await knownOpening();
+    await sound.ready();
     sound.machineReset();
-    m.reset(openingOf(options, await knownOpening()));
+    m.reset(openingOf(options, opening));
     played = game;
     playedBefore = stateGame(game);
     keepLastAuto(other);
@@ -188,6 +204,7 @@ async function boot(help = false) {
     rewind.clear();
     setPaused(false);
     play();
+    if (opening && options.board !== 128 && !help) await showTrouble('このゲームの曲は、音源ボードが「AMD-98」の時だけ鳴ります。', [['AMD-98にして起動', { board: 128 }]]);
 }
 
 // ---- the machine's own setup menu: HELP held down over a reset
@@ -219,7 +236,7 @@ function endSetup() {
 }
 async function resetNow(help) {
     sound.start().catch(() => {});
-    if (running && !trouble && !confirm(help ? 'リセットして、本体の設定メニューを開きますか？ セーブしていない続きは消えます。' : 'リセットしますか？ セーブしていない続きは消えます。')) return;
+    if (running && !trouble && !await ask(help ? 'リセットして、本体の設定メニューを開きますか？ セーブしていない続きは消えます。' : 'リセットしますか？ セーブしていない続きは消えます。')) return;
     try { await boot(help); closeSheet(); } catch (e) { failed('起動できませんでした', e); return; }
     if (help) toast('設定メニュー：十字キーで選ぶ、Aで決定、Bで戻る');
 }
@@ -245,6 +262,8 @@ async function describe() {
     parts.push({ np2: 'ネコ2', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai(386)' }[c], `${options.cpu.toUpperCase()} ${options.mhz}MHz`, `BIOS：${roms.has('bios.rom') ? '実機' : '内蔵'}`,
         `音源：${(BOARDS.find(([v]) => v === options.board) || [, '?'])[1]}${options.board ? `・ROM${options.soundRom === false ? 'なし' : [...roms].some((r) => /^sound/.test(r)) ? 'あり' : '内蔵'}` : ''}`);
     if (options.quickload) parts.push('高速読み込み');
+    if (settings.midi !== 'off') parts.push(`MIDI：${settings.midi}`);
+    parts.push(`音の出口：${!sound.context ? 'まだ' : silent || !sound.running ? '停止' : '動作中'}`);
     return parts.join('／');
 }
 const TROUBLE = [
@@ -265,17 +284,18 @@ function lookForTrouble() {
     showTrouble(hit[2]).catch((e) => console.error(e));
 }
 function noTrouble() { trouble = ''; sinceLook = looks = 0; $('trouble').hidden = true; }
-async function showTrouble(text) {
+async function showTrouble(text, offers) {
     const p = el('p', text);
     p.append(el('small', await describe()));
     const b = el('div', '', { className: 'buttons' });
     const offer = (label, o) => { if (Object.keys(o).some((k) => options[k] !== o[k])) b.append(button(label, () => { sound.start().catch(() => {}); again(o); })); };
-    if (trouble === 'disk') b.append(button('ディスクを選び直す', () => openSheet('disks')));
+    if (offers) for (const o of offers) offer(...o);
+    else if (trouble === 'disk') b.append(button('ディスクを選び直す', () => openSheet('disks')));
     else {
         offer('音源なしで起動', { board: 0 });
         offer('初代98の設定で起動', PRESETS[0][2]);
     }
-    offer('ネコ2kaiで起動', { emulator: 'kai' });
+    if (!offers) offer('ネコ2kaiで起動', { emulator: 'kai' });
     b.append(button('閉じる', () => { $('trouble').hidden = true; }));
     $('trouble').replaceChildren(p, b);
     $('trouble').hidden = false;
@@ -283,7 +303,7 @@ async function showTrouble(text) {
 /** Start this disk: the first of a game in drive 1, and the next one in drive 2. */
 async function startDisk(kind, id) {
     sound.start().catch(() => {});
-    if (running && !trouble && !confirm('今のゲームを終わって、このディスクで起動しますか？')) return;
+    if (running && !trouble && !await ask('今のゲームを終わって、このディスクで起動しますか？')) return;
     const { drives } = settings;
     if (kind === 'hdd') { drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]]; drives.fdd = [null, null]; } else {
         const all = (await store.all('disks')).filter(([, d]) => d.kind === 'fdd').sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
@@ -318,13 +338,15 @@ function play() {
     owed = 0;
     requestAnimationFrame(loop);
 }
+let silent = false;             // the phone plays nothing of this page
 function loop(now) {
     if (!running || !machine) { running = false; return; }
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
+    if (silent === sound.watch(dt)) { silent = !silent; banner(); }
     if (rewindBy.size) { stepBack(now); return; }
-    if (paused || busy) return;
+    if (paused || busy || asking) return;
     try {
         const speed = loading > 0 ? Math.max(LOAD_SPEED, speedNow()) : speedNow(), one = machine.frameSeconds;
         moveMouse(dt);
@@ -375,7 +397,7 @@ function setPaused(on) {
 }
 function banner() {
     const s = speedNow();
-    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : s !== 1 ? `▶ ${s}倍` : '';
+    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : silent ? '音が止まっています。画面をタップすると鳴ります' : s !== 1 ? `▶ ${s}倍` : '';
     $('banner').textContent = text;
     $('banner').hidden = !text;
 }
@@ -583,7 +605,7 @@ async function showRoms() {
         for (const s of here) {
             const f = have.get(s.id), item = el('div', '', { className: 'item rom' });
             item.append(line('✓', s.text, f.file && f.file !== s.id ? f.file : s.id), button('削除', async () => {
-                if (!confirm(`「${s.text}」を端末から削除しますか？`)) return;
+                if (!await ask(`「${s.text}」を端末から削除しますか？`)) return;
                 await store.write([['files', s.id]]);
                 fileStamp++; romReport = null; refresh();
             }));
@@ -598,7 +620,7 @@ async function canTake(kind, id) {
     const { file } = await store.get('disks', id);
     const { core } = machine.setup;
     if (kind === 'hdd' || (kind === 'cd' ? core === 'np21kai' : core !== 'np2' || !needsKai(file))) return true;
-    return confirm('このイメージは「ネコ2kai」で読みます。本体を切り替えて再起動しますか？');
+    return ask('このイメージは「ネコ2kai」で読みます。本体を切り替えて再起動しますか？');
 }
 async function insert(kind, drive, id) {
     settings.drives[kind][drive] = id;
@@ -1064,12 +1086,12 @@ async function showDisks() {
             button('名前を変える', async () => { const name = prompt('新しい名前', d.name); if (name) { await store.write([['disks', id, { ...await store.get('disks', id), name }]]); refresh(); } }),
             ...(d.kind === 'cd' ? [] : [button('書き込みを消して最初に戻す', async () => {
                 if (inUse(id)) { toast('使用中です。先にドライブから出してください'); return; }
-                if (!confirm(`「${d.name}」に書き込まれたセーブなどを消して、追加した時の状態に戻しますか？`)) return;
+                if (!await ask(`「${d.name}」に書き込まれたセーブなどを消して、追加した時の状態に戻しますか？`)) return;
                 await clearPages(id); await store.write([['disks', id, { ...await store.get('disks', id), size: d.base }]]); kept.delete(id); refresh();
             })]),
             button('削除', async () => {
                 if (inUse(id)) { toast('使用中です。先にドライブから出してください'); return; }
-                if (!confirm(`「${d.name}」を端末から削除しますか？ このディスクを使うステートセーブも読めなくなります。`)) return;
+                if (!await ask(`「${d.name}」を端末から削除しますか？ このディスクを使うステートセーブも読めなくなります。`)) return;
                 await clearPages(id); await store.write([['disks', id], ['images', id]]); kept.delete(id);
                 for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (v === id ? null : v));
                 { const { [id]: gone, ...others } = settings.games; settings.games = others; }
@@ -1125,13 +1147,13 @@ async function showStates() {
         const load = button('ロード', () => loadState(key, label));
         load.disabled = !info;
         if (shown === now && slot !== 'auto' && slot !== 'last') {
-            const save = button('セーブ', async () => { if (info && !confirm(`${label}に上書きしますか？`)) return; await saveState(slot, label); });
+            const save = button('セーブ', async () => { if (info && !await ask(`${label}に上書きしますか？`)) return; await saveState(slot, label); });
             save.disabled = !machine;
             b.append(save);
         }
         b.append(load);
         if (info) b.append(button('削除', async () => {
-            if (!confirm(`「${info.title}」の${label}を削除しますか？`)) return;
+            if (!await ask(`「${info.title}」の${label}を削除しますか？`)) return;
             try { await store.write([['states', key], ['stateinfo', key]]); } catch (e) { failed('削除できませんでした', e); }
             showStates();
         }));
@@ -1147,7 +1169,7 @@ async function showFiles(box, which) {
         const p = el('p', f.name + ' ');
         p.append(el('small', f.text));
         const b = el('div', '', { className: 'buttons' });
-        b.append(button('削除', async () => { if (!confirm(`「${f.name}」を端末から削除しますか？`)) return; await store.write([['files', key]]); refresh(); }));
+        b.append(button('削除', async () => { if (!await ask(`「${f.name}」を端末から削除しますか？`)) return; await store.write([['files', key]]); refresh(); }));
         item.append(p, b);
         return item;
     }));
@@ -1342,7 +1364,6 @@ for (const type of ['touchend', 'pointerup', 'keydown', 'click']) {
 // Phones may end a page in the background at any time: write everything now.
 document.addEventListener('visibilitychange', () => {
     last = performance.now();
-    sound._mark = null;
     if (document.hidden) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); if (running) { keepDisks(); autoSave(false); } sound.pause(); }
     else if (running) sound.start().catch(() => {});
 });
