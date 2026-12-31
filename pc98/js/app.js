@@ -427,6 +427,59 @@ async function insert(kind, drive, id) {
     refresh();
 }
 
+// ---- a folder of the user, where the browser can keep one (not on the iPhone)
+
+const LISTED = (name) => HARD.test(name) || FLOPPY.test(name) || /\.(zip|cue|ccd|cdm|mds|nrg|iso|rom)$/i.test(name);
+let folder = null, folderFiles = [];
+async function openFolder(handle) {
+    if (await handle.queryPermission({ mode: 'read' }) !== 'granted' && await handle.requestPermission({ mode: 'read' }) !== 'granted') { toast('フォルダーを読む許可がありません'); return; }
+    const found = [];
+    const walk = async (dir, path, depth) => {
+        const here = [];
+        for await (const h of dir.values()) {
+            if (found.length > 3000) return;
+            if (h.kind === 'file') here.push({ name: h.name, path, handle: h, here });
+            else if (depth < 4) await walk(h, `${path}${h.name}/`, depth + 1);
+        }
+        found.push(...here);
+    };
+    await walk(handle, '', 0);
+    folderFiles = found.filter((f) => LISTED(f.name)).sort((a, b) => (a.path + a.name).localeCompare(b.path + b.name, 'ja', { numeric: true }));
+    showFolder();
+}
+/** A CD-ROM comes with the files beside it. */
+async function addFromFolder(f) {
+    const files = [await f.handle.getFile()], stem = (n) => n.replace(/\.\w+$/, '').toLowerCase();
+    if (/\.(cue|ccd|cdm|mds)$/i.test(f.name)) {
+        const text = /\.cue$/i.test(f.name) ? new TextDecoder('shift_jis').decode(await files[0].arrayBuffer()).toLowerCase() : '';
+        for (const o of f.here) {
+            if (o !== f && /\.(bin|img|mdf)$/i.test(o.name) && (stem(o.name) === stem(f.name) || text.includes(o.name.toLowerCase()))) files.push(await o.handle.getFile());
+        }
+    }
+    await addFiles(files);
+}
+function showFolder() {
+    $('folder').hidden = !window.showDirectoryPicker;
+    $('folder-open').hidden = !folder;
+    if (folder) $('folder-open').textContent = `「${folder.name}」を開く`;
+    $('folder-pick').textContent = folder ? '別のフォルダーを選ぶ' : 'フォルダーを選ぶ';
+    $('folder-list').replaceChildren(...folderFiles.map((f) => {
+        const item = el('div', '', { className: 'item' }), p = el('p', f.name + ' '), b = el('div', '', { className: 'buttons' });
+        p.append(el('small', f.path));
+        b.append(button('追加', () => addFromFolder(f)));
+        item.append(p, b);
+        return item;
+    }));
+}
+$('folder-pick').onclick = async () => {
+    try {
+        folder = await window.showDirectoryPicker({ id: 'web98', mode: 'read' });
+        await store.write([['files', 'folder', { kind: 'folder', handle: folder }]]);
+        await openFolder(folder);
+    } catch (e) { if (e.name !== 'AbortError') failed('フォルダーを開けませんでした', e); }
+};
+$('folder-open').onclick = () => openFolder(folder).catch((e) => failed('フォルダーを開けませんでした。選び直してください', e));
+
 // ---- states: 'auto', 'quick' and 1 to 8
 
 let busy = false, undo = null;
@@ -629,7 +682,7 @@ let sheetPage = '';
 const pages = {
     disks: showDisks, states: showStates, play: fillSettings,
     machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showFiles('rom-list', (f) => f.kind === '98'); },
-    midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind !== '98'); },
+    midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind === 'mt32' || f.kind === 'sc55'); },
     about: async () => {
         if (!navigator.storage || !navigator.storage.estimate) return;
         const { usage, quota } = await navigator.storage.estimate();
@@ -657,6 +710,7 @@ const button = (text, action, on = false) => {
     return b;
 };
 async function showDisks() {
+    showFolder();
     const [list, changed] = [await store.all('disks'), new Set()];
     for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
     list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
@@ -906,16 +960,18 @@ const root = document.documentElement;
 if (!root.requestFullscreen) $('full').hidden = true;
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 $('boot').onclick = () => openSheet('disks');
+$('again').onclick = () => $('reset').onclick();
 $('resume').onclick = () => loadState('auto', '続き');
 
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
-for (const type of ['pointerup', 'keydown', 'click']) {
-    addEventListener(type, () => { if (running && !sound.running && !document.hidden) sound.start().catch((e) => failed('音を出せません', e)); }, { passive: true });
+for (const type of ['touchend', 'pointerup', 'keydown', 'click']) {
+    addEventListener(type, () => { if (running && !document.hidden) sound.tap().catch((e) => failed('音を出せません', e)); }, { passive: true });
 }
 // Phones may end a page in the background at any time: write everything now.
 document.addEventListener('visibilitychange', () => {
     last = performance.now();
+    sound._mark = null;
     if (document.hidden) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); if (running) { keepDisks(); autoSave(false); } sound.pause(); }
     else if (running) sound.start().catch(() => {});
 });
@@ -931,6 +987,14 @@ store.get('stateinfo', 'auto').then((info) => {
     $('resume').textContent = `続きから${info.title ? `（${info.title}）` : ''}`;
     $('boot').textContent = 'ディスクを選んで始める';
 }).catch((e) => failed('端末の保存領域を使えません。プライベートブラウズを切ってください', e));
+store.get('files', 'folder').then((f) => { if (f) folder = f.handle; }).catch(() => {});
+findGame().then(() => {
+    fillSettings();
+    if (!game || running) return;
+    $('again').hidden = false;
+    $('again').textContent = `前回のディスクで起動（${game.title}）`;
+    $('boot').textContent = 'ディスクを選んで始める';
+}).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
 wanted = new URLSearchParams(location.search).get('debug') || '';
 if (wanted) window.web98 = { get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

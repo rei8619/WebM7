@@ -20,6 +20,23 @@ export class Sound {
         this._last = [0, 0];
     }
 
+    /** On every tap and key. An iPhone may leave the sound stopped, or running without going on: then make it anew. */
+    tap() {
+        const c = this.context, now = performance.now();
+        if (!c) return this.start();
+        const m = this._mark;
+        if (m && now - m.since > 1000 && c.currentTime === m.time) {
+            this._mark = null;
+            this.context = this.node = null;
+            this.level = 0;
+            c.close().catch(() => {});
+            const started = this.start();
+            if (this._choice) this.openModule(this._choice);    // its line to the old player is gone
+            return started;
+        }
+        if (!m || c.currentTime !== m.time) this._mark = { since: now, time: c.currentTime };
+        return this.running ? Promise.resolve() : this.start();
+    }
     /** Call it from a tap or a key: phones allow sound only then. */
     async start() {
         if (!this.context) {
@@ -33,15 +50,17 @@ export class Sound {
         await wake;
     }
     async _setUp() {
-        await this.context.audioWorklet.addModule(new URL('audio-worklet.js?v=1', this._base));
-        this.node = new AudioWorkletNode(this.context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
+        const { context } = this;
+        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=1', this._base));
+        if (context !== this.context) return;
+        this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
         this.node.port.onmessage = ({ data }) => { this.level = data; };
-        this.node.connect(this.context.destination);
+        this.node.connect(context.destination);
         this.setVolumes(...this.volumes);
         if (this._waiting) { this.node.port.postMessage({ port: this._waiting }, [this._waiting]); this._waiting = null; }
     }
     get running() { return !!this.context && this.context.state === 'running' && !!this.node; }
-    pause() { if (this.context && this.context.state === 'running') this.context.suspend(); }
+    pause() { this._mark = null; if (this.context && this.context.state === 'running') this.context.suspend(); }
     setVolumes(main, midi) {
         this.volumes = [main, midi];
         if (this.node) this.node.port.postMessage({ gain: [main, midi] });
@@ -88,6 +107,7 @@ export class Sound {
         if (this.worker) this.worker.terminate();
         this.worker = null;
         this.module = '';
+        this._choice = choice;
         if (!choice) { if (this.onModule) this.onModule(''); return; }
         if (this.onModule) this.onModule(null);
         const worker = this.worker = new Worker(new URL('synth-worker.js?v=1', this._base), { type: 'module' });
