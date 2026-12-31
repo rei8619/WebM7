@@ -30,7 +30,7 @@ const SKIP_MACHINE = words(`
     _toneOsc _toneGain _animFrameId _canvas _fpsCounter _fpsTime _lastFrameTime
     _frameCallback _speed _measuredSpeed _speedSimUs _boundFrame
     rewindBuffer _rewinding _rewindMs _rewindSteps onRewind touchPadLines extPadLines mappedPad _audioSeen onMachineFrame
-    diskTurbo _diskSeen _diskFast
+    _held diskTurbo _diskSeen _diskFast
 `);
 
 // The same for its parts, by the name the machine has for them.

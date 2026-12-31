@@ -1334,6 +1334,7 @@
         <label class="pad-row"><span>ディスクの動作音</span><input type="checkbox" id="padDriveSound"></label>
         <label class="pad-row"><span>ディスクの読み込み</span><select id="padFastRead"></select></label>
         <p class="md-fine disk-fast-note" hidden>「最速」は、ディスクを読み書きしている間だけ全体を早回しにします。その間は音が消えます。コピー防止のあるディスクや、曲を流しながら読むゲームでうまく動かないときは「標準」に戻してください。</p>
+        <label class="pad-row"><span>ロードと巻き戻しのあと、何か押すまで止める</span><input type="checkbox" id="padWaitPress"></label>
         <h2>コントローラー</h2>
         <p id="padStatus" role="status"></p>
         <div id="padRows"></div>
@@ -4850,6 +4851,7 @@ function setBtnLabel(btn, label) {
 }
 
 function setEmuState(state) {
+    if (state !== 'running' && endWaitForPress) endWaitForPress();
     _game = state === 'stopped' ? '' : _game || gameInDrives();
     emuState = state;
     switch (state) {
@@ -5260,6 +5262,7 @@ async function loadStateEntry(key) {
         fm7.start(canvas);
         _game = gameOf(key);
         setEmuState('running');
+        waitForPress();
         return true;
     } finally {
         stateBusy = false;
@@ -5518,6 +5521,70 @@ for (const type of ['touchend', 'pointerup', 'click', 'keydown']) {
     });
 }
 
+let waitForPress, endWaitForPress;
+// メニューや設定の画面を開いている間は動作を止め、閉じたら続きから動かす。
+// 一時停止にはしないので、一時停止中に開いたときは、閉じても止まったまま。
+{
+    const drawer = document.querySelector('.side-panel');
+    const drawerOverlay = document.getElementById('drawerOverlay');
+    const modals = [...document.querySelectorAll('.modal-overlay')];
+    const noteEl = document.getElementById('rewindNote');
+    const NOTES = { menu: '⏸ メニューを閉じると、続きから動きます', press: '⏸ 何かボタンを押すと動きます' };
+    let menuOpen = false, waiting = false, shown = '';
+    const apply = () => {
+        const held = menuOpen || waiting;
+        if (held !== fm7._held) {
+            fm7.setHeld(held);
+            if (!held && emuState === 'running') fm7.start(canvas);
+        }
+        PadOutput.onWaitedPress = waiting ? pressed : null;
+        const text = !held || emuState !== 'running' ? '' : menuOpen ? NOTES.menu : NOTES.press;
+        if (text === shown) return;
+        if (text) say(text); else if (noteEl.textContent === shown) say(null, 1);
+        shown = text;
+    };
+    const update = () => {
+        // 広い画面ではメニューは出したままなので、止めない
+        const menu = drawer.classList.contains('drawer-open') && getComputedStyle(drawerOverlay).display !== 'none';
+        menuOpen = menu || modals.some((m) => m.classList.contains('open'));
+        apply();
+    };
+    // ロードと巻き戻しのあと、何か押されるまで待つ（設定で選んだときだけ）
+    const waitBox = document.getElementById('padWaitPress');
+    loadSetting('waitPress').then((on) => { waitBox.checked = on === true; });
+    waitBox.addEventListener('change', () => saveSetting('waitPress', waitBox.checked));
+    const pressed = () => { waiting = false; apply(); };
+    waitForPress = () => {
+        if (!waitBox.checked || emuState !== 'running') return;
+        waiting = true;
+        apply();
+    };
+    endWaitForPress = () => { if (waiting) pressed(); };
+    // 画面のキーボード・画面・本物のキーは、動かし始めるだけでゲームには渡さない。
+    // 巻き戻しや一時停止などのボタンは、動かしてからいつもの働きをする
+    window.addEventListener('pointerdown', (e) => {
+        if (!waiting || menuOpen) return;
+        if (e.target.closest('#softKbd, #screenContainer')) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            pressed();
+        } else if (e.target.closest('#rewindBtn, #tpPause, #pauseBtn, #mobilePauseBtn, #resetBtn, #mobileResetBtn')) pressed();
+    }, true);
+    window.addEventListener('keydown', (e) => {
+        if (!waiting || menuOpen || e.repeat || e.target.closest('input, select, textarea, button')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        pressed();
+    }, true);
+    const watch = new MutationObserver(update);
+    for (const el of [drawer, drawerOverlay, ...modals]) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', update);
+    // 止まっている間も、ディスクの動作音の大きさを確かめられるように鳴らす
+    for (const id of ['driveNoiseVolume', 'driveNoiseCheck']) {
+        document.getElementById(id).addEventListener('change', () => { if (fm7._held && driveNoiseCheck.checked) fm7.driveNoise.diskInsert(fm7.isFM77AV); });
+    }
+}
+
 // ボタンとコントローラーのどれかが押している間、巻き戻す
 const rewindHolders = new Set();
 function holdRewind(source, on) {
@@ -5527,9 +5594,11 @@ function holdRewind(source, on) {
     }
     if (on) rewindHolders.add(source); else rewindHolders.delete(source);
     const active = rewindHolders.size > 0;
+    const ended = fm7._rewinding && !active;
     document.getElementById('rewindBtn').classList.toggle('active', active);
     fm7.setRewinding(active);
     if (!active) forgetKeptWrites();
+    if (ended) waitForPress();
 }
 {
     const btn = document.getElementById('rewindBtn');
@@ -5554,7 +5623,7 @@ async function quickLoad() {
     await _statesReady;
     const key = stateKey(STATE_QUICK);
     if (!await dbGet(STORE_STATES, key)) { say(`「${gameLabel(gameOf(key))}」のクイックセーブはまだありません`, 2500); return; }
-    if (await loadStateEntry(key)) say('クイックセーブから再開しました', 1500);
+    if (await loadStateEntry(key) && fm7._running) say('クイックセーブから再開しました', 1500);
 }
 
 // コントローラーと画面のゲームパッドに割り当てられる機能
@@ -5741,7 +5810,12 @@ function toggleRapid() {
     };
     controller.onChange = () => {
         showStatus();
-        if (controller.name) say('🎮 コントローラーを認識しました', 2000);
+        // 電池切れなどで操作できないまま進まないように止める
+        if (!controller.name && emuState === 'running') {
+            if (fm7._running) pauseBtn.click(); else setEmuState('paused');
+            say('🎮 コントローラーの接続が切れたので、一時停止しました', 6000);
+        }
+        if (controller.name) say(emuState === 'paused' ? '🎮 コントローラーを認識しました。「再開」で続きから動きます' : '🎮 コントローラーを認識しました', 3000);
     };
     const close = () => { modal.classList.remove('open'); controller.capture = null; };
     // Options の Drive Sound と同じもの

@@ -88,6 +88,8 @@ export class FM7Browser extends FM7 {
         // connector it is assigned to, or on connector 1.
         this.extPadLines  = 0xFF;
         this.mappedPad    = null;
+        // Kept still by the page (a menu is open): start() waits for the end of it
+        this._held = false;
         // Run as fast as the device can while the disk is at work
         this.diskTurbo = false;
         this._diskSeen = -Infinity; // clock of the machine when it last was
@@ -214,7 +216,7 @@ export class FM7Browser extends FM7 {
      * @param {HTMLCanvasElement} canvas - Canvas element for display output
      */
     start(canvas) {
-        if (this._running) return;
+        if (this._running || this._held) return;
 
         this._canvas = canvas || this._canvas;
         this._running = true;
@@ -335,6 +337,12 @@ export class FM7Browser extends FM7 {
 
     /** Speed reached over the last second, or null while not measured. */
     get measuredSpeed() { return this._measuredSpeed; }
+
+    /** Keep the machine still. The host calls start() again after the end. */
+    setHeld(on) {
+        this._held = on;
+        if (on) this.stop();
+    }
 
     /** True while the disk controller works on a command, and shortly after. */
     _diskAtWork() {

@@ -69,6 +69,11 @@ export function actionLabel(action) {
 export class PadOutput {
     /** Switch of rapid fire as a whole, for all pads. */
     static rapidOn = true;
+    /**
+     * While set, the machine waits for a press: any button or direction calls
+     * it. A button for the machine does nothing else then.
+     */
+    static onWaitedPress = null;
 
     /**
      * @param {FM7Browser} fm7
@@ -118,6 +123,7 @@ export class PadOutput {
     /** @param {number} bits  1 up, 2 down, 4 left, 8 right */
     setDirection(bits) {
         if (bits === this._bits) return;
+        if (bits && PadOutput.onWaitedPress) PadOutput.onWaitedPress();
         this._bits = bits;
         const mode = this.settings.directions;
         this._updateLines();
@@ -135,6 +141,10 @@ export class PadOutput {
         if (on === this._held.has(name)) return;
         // A button lets go of what it pressed, even after a new assignment.
         const action = on ? this.settings.buttons[name] || '' : this._held.get(name);
+        if (on && action && PadOutput.onWaitedPress) {
+            PadOutput.onWaitedPress();
+            if (!action.startsWith('cmd:')) return;
+        }
         const wasUp = this._rapid.has(name) && !this._rapid.get(name).down;
         this._rapid.delete(name);
         if (on) {
