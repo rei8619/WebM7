@@ -30,6 +30,7 @@ const SKIP_MACHINE = words(`
     _toneOsc _toneGain _animFrameId _canvas _fpsCounter _fpsTime _lastFrameTime
     _frameCallback _speed _measuredSpeed _speedSimUs _boundFrame
     rewindBuffer _rewinding _rewindMs _rewindSteps onRewind touchPadLines extPadLines mappedPad _audioSeen onMachineFrame
+    diskTurbo _diskSeen _diskFast
 `);
 
 // The same for its parts, by the name the machine has for them.
@@ -39,8 +40,8 @@ const SKIP_PART = {
     display: words('_frame _pixelBuf frameSink _fullDirty _dirtyBands _analogDirty _lastBlank frameCount'),
     fdc: words('trace fastReadMode'),
     keyboard: words('_customMap _jisLayout romaji'),
-    psg: words('_audioCtx _workletNode _gainNode _volume _playbackRate _sampleBuf _sampleLen'),
-    opn: words('_audioCtx _workletNode _gainNode _volume _playbackRate _sampleBuf _sampleLen _renderTmp _pendingSamples'),
+    psg: words('_audioCtx _workletNode _gainNode _muted _volume _playbackRate _sampleBuf _sampleLen'),
+    opn: words('_audioCtx _workletNode _gainNode _muted _volume _playbackRate _sampleBuf _sampleLen _renderTmp _pendingSamples'),
     ex: words('kanji2Rom dictionaryRom extSubRom extSubRomBytes features'),
 };
 

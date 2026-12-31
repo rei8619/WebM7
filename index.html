@@ -440,6 +440,7 @@
                     <button type="button" class="tp-key" id="tpRapid" aria-pressed="false">連射 切</button>
                     <button type="button" class="tp-btn" id="tpB">B</button>
                     <button type="button" class="tp-btn" id="tpA">A</button>
+                    <button type="button" class="tp-key" id="tpPause" disabled>一時停止</button>
                 </div>
             </div>
         </div>
@@ -686,9 +687,10 @@
                 <span class="vol-label" id="driveNoiseVolLabel">50%</span>
             </div>
             <div class="ctrl-row" style="margin-top:6px;">
-                <label for="fastReadCheck" title="ON: シーク（ヘッド移動）を加速して高速ロード（既定）。 OFF: 実機相当のシーク速度・回転タイミングで動作します">高速読み込みモード</label>
-                <input type="checkbox" id="fastReadCheck" checked>
+                <label for="fastReadSel" title="標準: シーク（ヘッド移動）を短くします（既定）。 最速: 読み書きの間だけ全体を早回しにします。 実機と同じ: 実機相当のシーク速度・回転タイミングで動作します">ディスクの読み込み</label>
+                <select id="fastReadSel"></select>
             </div>
+            <p class="md-fine disk-fast-note" hidden>「最速」は、ディスクを読み書きしている間だけ全体を早回しにします。その間は音が消えます。コピー防止のあるディスクや、曲を流しながら読むゲームでうまく動かないときは「標準」に戻してください。</p>
         </div>
 
         <!-- Tape -->
@@ -1171,7 +1173,7 @@
         <li><code>SAVE "0:NAME"</code> / <code>SAVEM</code> で書き込まれた内容はブラウザ内にのみ反映されます（改造版では、PC のファイルへの参照を持たないドライブなら履歴の控えにも残り、次に開いたときも続きから使えます）。PC へ書き出すのは <strong>Save</strong> ボタン（<code>.d77</code>。Library の項目は <strong>Exp</strong>）を押したときだけです。</li>
         <li>セット中のディスク情報（2D / 2DD、シリンダ数 C・サイド数 H・トラック当たりセクタ数 R・セクタ当たりバイト数 N）をドライブごとに表示</li>
         <li>読み書き中のアクセス状況・動作状態（トラック / セクタ / 状態）は画面下のステータスバーに表示されます</li>
-        <li><strong>高速読み込みモード</strong>（既定 ON）: シーク（ヘッド移動）を加速して高速にロードします。OFF にすると実機相当のシーク速度・回転タイミングで動作します</li>
+        <li><strong>ディスクの読み込み</strong>（既定は「標準」）: 「標準」はシーク（ヘッド移動）を加速します。「最速」は、さらに読み書きの間だけ全体を早回しにします（その間は音が消えます）。「実機と同じ」にすると実機相当のシーク速度・回転タイミングで動作します</li>
         </ul>
 
         <h3 id="help-tape">4. テープ（Tape Image パネル）</h3>
@@ -1326,6 +1328,8 @@
         <button class="modal-close" id="padClose" aria-label="閉じる">&times;</button>
         <h1 id="padTitle">設定</h1>
         <label class="pad-row"><span>ディスクの動作音</span><input type="checkbox" id="padDriveSound"></label>
+        <label class="pad-row"><span>ディスクの読み込み</span><select id="padFastRead"></select></label>
+        <p class="md-fine disk-fast-note" hidden>「最速」は、ディスクを読み書きしている間だけ全体を早回しにします。その間は音が消えます。コピー防止のあるディスクや、曲を流しながら読むゲームでうまく動かないときは「標準」に戻してください。</p>
         <h2>コントローラー</h2>
         <p id="padStatus" role="status"></p>
         <div id="padRows"></div>
@@ -2087,16 +2091,25 @@ driveNoiseVolume.addEventListener('input', () => {
     localStorage.setItem('fm7_drive_noise_volume', v.toString());
 });
 
-// --- 高速読み込みモード (既定 ON): OFF でシークの加速を無効にする ---
-const fastReadCheck = document.getElementById('fastReadCheck');
-const storedFastRead = localStorage.getItem('fm7_fast_read_mode');
-const fastReadInit = storedFastRead === null ? true : storedFastRead === '1';
-fastReadCheck.checked = fastReadInit;
-if (fm7.fdc) fm7.fdc.fastReadMode = fastReadInit;
-fastReadCheck.addEventListener('change', () => {
-    if (fm7.fdc) fm7.fdc.fastReadMode = fastReadCheck.checked;
-    localStorage.setItem('fm7_fast_read_mode', fastReadCheck.checked ? '1' : '0');
-});
+// --- ディスクの読み込み: 0 = 実機と同じ、1 = 標準（シークを短くする。既定）、2 = 最速（読み書きの間は早回し） ---
+{
+    const sels = [document.getElementById('fastReadSel'), document.getElementById('padFastRead')];
+    const apply = (mode) => {
+        fm7.fdc.fastReadMode = mode !== '0';
+        fm7.diskTurbo = mode === '2';
+        for (const sel of sels) sel.value = mode;
+        for (const note of document.querySelectorAll('.disk-fast-note')) note.hidden = mode !== '2';
+    };
+    for (const sel of sels) {
+        sel.append(new Option('実機と同じ', '0'), new Option('標準', '1'), new Option('最速', '2'));
+        sel.addEventListener('change', () => {
+            apply(sel.value);
+            localStorage.setItem('fm7_fast_read_mode', sel.value);
+        });
+    }
+    const stored = localStorage.getItem('fm7_fast_read_mode');
+    apply(['0', '1', '2'].includes(stored) ? stored : '1');
+}
 
 // =========================================================================
 // Fullscreen (vendor-prefix handling)
@@ -4865,6 +4878,10 @@ function setEmuState(state) {
     }
     // checked の書き換えでは change が起きないので、スマホ用のスイッチもここで揃える
     document.getElementById('mobilePowerToggle').checked = powerToggle.checked;
+    const padPause = document.getElementById('tpPause');
+    padPause.disabled = state === 'stopped';
+    padPause.textContent = state === 'paused' ? '再開' : '一時停止';
+    padPause.classList.toggle('on', state === 'paused');
     updatePowerReadiness();
     if (dbgUiReady) dbgRefresh();
 }
@@ -5518,6 +5535,7 @@ function toggleRapid() {
 
     loadSetting('padRapid').then((on) => { if (on === false) { PadOutput.rapidOn = false; showRapid(); } });
     document.getElementById('tpRapid').addEventListener('click', toggleRapid);
+    document.getElementById('tpPause').addEventListener('click', () => pauseBtn.click());
 
     const showStatus = () => {
         statusEl.textContent = controller.name

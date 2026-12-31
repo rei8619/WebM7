@@ -15,6 +15,7 @@
 // =============================================================================
 import { FM7, BUZZER_TONE_HZ } from './fm7.js';
 import { WebPSG, WebOPN } from './audio_output.js';
+import { MASTER_CLOCK_HZ } from './scheduler.js';
 import { DriveNoiseSynth } from './fdd_sound.js';
 import { renderToCanvas } from './display_canvas.js';
 import { RewindBuffer } from './rewind.js';
@@ -31,6 +32,11 @@ export const SPEEDS = [0.5, 1, 1.5, 2, 2.5, 3, 4];
 // it can reach instead of falling behind on frames.
 const FAST_SLICE_US = 4000;
 const FAST_BUDGET_MS = 12;
+
+// Disk at top speed: the most machine time per frame, and how long after the
+// last disk command the machine still counts as loading (in the machine's time).
+const DISK_FAST_MAX = 32;
+const DISK_GAP_SEC = 0.1;
 
 // Rewind: a state every 200 ms, played back one per 50 ms (four times as fast).
 const REWIND_TAKE_MS = 200;
@@ -82,6 +88,10 @@ export class FM7Browser extends FM7 {
         // connector it is assigned to, or on connector 1.
         this.extPadLines  = 0xFF;
         this.mappedPad    = null;
+        // Run as fast as the device can while the disk is at work
+        this.diskTurbo = false;
+        this._diskSeen = -Infinity; // clock of the machine when it last was
+        this._diskFast = false;
         // Called with the machine's clock before every frame of the machine;
         // true when it has to be on time at more than x1 as well.
         this.onMachineFrame = null;
@@ -245,6 +255,8 @@ export class FM7Browser extends FM7 {
             this._animFrameId = null;
         }
 
+        if (this._diskFast) this._setDiskFast(false);
+
         // Silence the buzzer while stopped; the next change of the buzzer
         // state starts it again.
         this._toneOff();
@@ -324,6 +336,39 @@ export class FM7Browser extends FM7 {
     /** Speed reached over the last second, or null while not measured. */
     get measuredSpeed() { return this._measuredSpeed; }
 
+    /** True while the disk controller works on a command, and shortly after. */
+    _diskAtWork() {
+        const now = this.scheduler.elapsedTicks;
+        if (this.fdc.busy) this._diskSeen = now;
+        const since = now - this._diskSeen;
+        return since >= 0 && since < DISK_GAP_SEC * MASTER_CLOCK_HZ;
+    }
+
+    /** The chips would only stutter while the machine rushes: keep them silent. */
+    _setDiskFast(on) {
+        this._diskFast = on;
+        this.psg.mute(on);
+        this.opn.mute(on);
+    }
+
+    /** One frame at top speed; back to the selected speed when the disk is done. */
+    _runWhileDisk(simMs) {
+        const base = Math.round(simMs * 1000);
+        const normal = Math.round(base * this._speed);
+        const deadline = performance.now() + FAST_BUDGET_MS;
+        let done = 0;
+        while (done < base * DISK_FAST_MAX && !this.halted) {
+            if (done >= normal && !this._diskAtWork()) break;
+            if (done >= Math.min(base, normal) && performance.now() >= deadline) break;
+            if (this.onMachineFrame) this.onMachineFrame(this.scheduler.elapsedTicks);
+            this._diskAtWork();
+            this.scheduler.runFor(FAST_SLICE_US);
+            done += FAST_SLICE_US;
+        }
+        // Not counted as more than asked for: the speed display is about the selected one.
+        this._speedSimUs += Math.min(done, normal);
+    }
+
     /** Run `us` microseconds, in steps when the pads want to be on time. */
     _runInFrames(us, whole) {
         let left = us;
@@ -380,8 +425,12 @@ export class FM7Browser extends FM7 {
         // is loaded and its motor is on.
         const cmtTurbo = (this.cmt.motor && this.cmt.loaded) ? 50 : 1;
         try {
+            const diskFast = this.diskTurbo && !this._rewinding && cmtTurbo === 1 && this._diskAtWork();
+            if (diskFast !== this._diskFast) this._setDiskFast(diskFast);
             if (this._rewinding) {
                 this._rewindFrame(simMs);
+            } else if (diskFast) {
+                this._runWhileDisk(simMs);
             } else if (cmtTurbo > 1 || this._speed <= 1) {
                 // The tape speed-up does not add to the selected speed.
                 const us = Math.round(simMs * 1000 * (cmtTurbo > 1 ? cmtTurbo : this._speed));

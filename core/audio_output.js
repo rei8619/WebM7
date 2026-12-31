@@ -22,6 +22,17 @@ function resumeContext(ctx) {
 }
 
 export class WebPSG extends PSG {
+    /** Silence the output for a while; the volume set stays. */
+    mute(on) {
+        this._muted = on;
+        this.setGain(this._volume);
+    }
+
+    setGain(v) {
+        super.setGain(v);
+        if (this._muted && this._gainNode) this._gainNode.gain.value = 0;
+    }
+
     /**
      * Initialise the AudioContext.  Must be called from a user-gesture
      * handler (click / keydown) to satisfy browser autoplay policy.
@@ -93,6 +104,17 @@ export class WebPSG extends PSG {
 }
 
 export class WebOPN extends OPN {
+    /** Silence the output for a while; the volume set stays. */
+    mute(on) {
+        this._muted = on;
+        this.setGain(this._volume);
+    }
+
+    setGain(v) {
+        super.setGain(v);
+        if (this._muted && this._gainNode) this._gainNode.gain.value = 0;
+    }
+
     startAudio() {
         if (this._audioCtx) return;
 

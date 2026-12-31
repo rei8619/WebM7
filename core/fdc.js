@@ -649,6 +649,9 @@ export class FDC {
         return Math.round(ticks / FDC.CYCLES_PER_US * 10) / 10;
     }
 
+    /** True while a command is being carried out. */
+    get busy() { return (this.statusReg & STATUS.BUSY) !== 0; }
+
     /** Empty the trace and start the clock again. */
     clearTrace() {
         this.trace = [];

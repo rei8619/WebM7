@@ -4272,7 +4272,9 @@ body {
 .tp-dpad:not([data-dir="0"])[data-dir] { border-color: var(--ui-accent); box-shadow: inset 0 0 0 2px var(--ui-accent); }
 .tp-buttons { position: relative; display: flex; gap: 14px; }
 #touchPad #tpRapid { position: absolute; left: -4px; top: -44px; width: 76px; }
-#touchPad #tpRapid.on { color: #00ee77; background: #0a4a2a; border-color: #00cc66; }
+#touchPad #tpPause { position: absolute; right: -4px; bottom: -44px; width: 76px; }
+#touchPad #tpPause:disabled { opacity: 0.4; }
+#touchPad :is(#tpRapid, #tpPause).on { color: #00ee77; background: #0a4a2a; border-color: #00cc66; }
 #touchPad .tp-btn { width: 68px; height: 68px; border-radius: 50%; font-size: 22px; font-weight: 700; touch-action: none;
           color: var(--ui-text); background: var(--ui-panel2); border: 1px solid var(--ui-border); }
 #touchPad .tp-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
