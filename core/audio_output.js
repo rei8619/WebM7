@@ -42,6 +42,7 @@ export class WebPSG extends PSG {
                         },
                     );
                     this._workletNode.connect(this._gainNode);
+                    this.setPlaybackRate(this._playbackRate || 1);
                     console.log('PSG: AudioWorklet ready (' + this._audioCtx.sampleRate + ' Hz)');
                 })
                 .catch((e) => {
@@ -52,6 +53,12 @@ export class WebPSG extends PSG {
         } catch (e) {
             console.warn('PSG: audio init failed:', e);
         }
+    }
+
+    /** Play the samples at `rate` times the real speed (see the worklet). */
+    setPlaybackRate(rate) {
+        this._playbackRate = rate;
+        if (this._workletNode) this._workletNode.port.postMessage({ type: 'rate', rate });
     }
 
     /** Resume a suspended AudioContext (call from user gesture). */
@@ -104,6 +111,7 @@ export class WebOPN extends OPN {
                         },
                     );
                     this._workletNode.connect(this._gainNode);
+                    this.setPlaybackRate(this._playbackRate || 1);
                     console.log('OPN: AudioWorklet ready (' + this._audioCtx.sampleRate + ' Hz)');
                 })
                 .catch((e) => {
@@ -114,6 +122,12 @@ export class WebOPN extends OPN {
         } catch (e) {
             console.warn('OPN: audio init failed:', e);
         }
+    }
+
+    /** Play the samples at `rate` times the real speed (see the worklet). */
+    setPlaybackRate(rate) {
+        this._playbackRate = rate;
+        if (this._workletNode) this._workletNode.port.postMessage({ type: 'rate', rate });
     }
 
     resumeAudio() {

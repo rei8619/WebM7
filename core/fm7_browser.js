@@ -23,6 +23,14 @@ export {
     MACHINE_FM77AV20EX, MACHINE_FM77AV40, MACHINE_FM77AV40EX,
 } from './fm7.js';
 
+/** Selectable emulation speeds (1 = the real machine). */
+export const SPEEDS = [0.5, 1, 2, 4];
+
+// Above x1 a frame is run in slices, so that a slow device drops to the speed
+// it can reach instead of falling behind on frames.
+const FAST_SLICE_US = 4000;
+const FAST_BUDGET_MS = 12;
+
 export class FM7Browser extends FM7 {
     /**
      * @param {object} [parts] - see FM7. Defaults to WebPSG / WebOPN
@@ -45,6 +53,12 @@ export class FM7Browser extends FM7 {
         this._fpsCounter  = 0;
         this._fpsTime     = 0;
         this._lastFrameTime = 0;
+
+        // Emulation speed: the one asked for, and the one measured over the
+        // last second (null until measured)
+        this._speed         = 1;
+        this._measuredSpeed = null;
+        this._speedSimUs    = 0;
 
         this._wireBrowserKeyboard();
         this._wireGamepad();
@@ -127,6 +141,8 @@ export class FM7Browser extends FM7 {
         this._running = true;
         this._fpsTime = performance.now();
         this._fpsCounter = 0;
+        this._speedSimUs = 0;
+        this._measuredSpeed = null;
 
         // Start audio on emulation start (user gesture context)
         if (!this.psg._audioCtx) {
@@ -171,6 +187,44 @@ export class FM7Browser extends FM7 {
         console.log('FM-7 emulation stopped');
     }
 
+    /** Set the emulation speed (one of SPEEDS). Takes effect immediately. */
+    setSpeed(speed) {
+        if (!SPEEDS.includes(speed)) return;
+        this._speed = speed;
+        this._speedSimUs = 0;
+        this._measuredSpeed = null;
+        this._fpsCounter = 0;
+        this._fpsTime = performance.now();
+        // The sound follows the speed, like a tape played faster or slower.
+        this.psg.setPlaybackRate(speed);
+        this.opn.setPlaybackRate(speed);
+        if (this._toneOsc) this._toneOsc.frequency.value = BUZZER_TONE_HZ * speed;
+    }
+
+    get speed() { return this._speed; }
+
+    /** Speed reached over the last second, or null while not measured. */
+    get measuredSpeed() { return this._measuredSpeed; }
+
+    /**
+     * Run one frame faster than the real machine. The part that keeps x1 is
+     * always run; the rest stops when the frame's time budget is used up.
+     * @returns {number} microseconds asked of the scheduler
+     */
+    _runFast(simMs, speed) {
+        const base = Math.round(simMs * 1000);
+        const goal = Math.round(base * speed);
+        const deadline = performance.now() + FAST_BUDGET_MS;
+        let done = 0;
+        while (done < goal && !this.halted) {
+            const slice = Math.min(FAST_SLICE_US, goal - done);
+            this.scheduler.runFor(slice);
+            done += slice;
+            if (done >= base && performance.now() >= deadline) break;
+        }
+        return done;
+    }
+
     /**
      * Execute a single emulation frame.
      * Called by requestAnimationFrame. Paced by wall-clock time so the
@@ -196,7 +250,14 @@ export class FM7Browser extends FM7 {
         // is loaded and its motor is on.
         const cmtTurbo = (this.cmt.motor && this.cmt.loaded) ? 50 : 1;
         try {
-            this.scheduler.runFor(Math.round(simMs * 1000) * cmtTurbo);
+            if (cmtTurbo > 1 || this._speed <= 1) {
+                // The tape speed-up does not add to the selected speed.
+                const us = Math.round(simMs * 1000 * (cmtTurbo > 1 ? cmtTurbo : this._speed));
+                this.scheduler.runFor(us);
+                this._speedSimUs += us;
+            } else {
+                this._speedSimUs += this._runFast(simMs, this._speed);
+            }
         } catch (e) {
             console.error('Emulation error:', e);
             this.stop();
@@ -212,6 +273,8 @@ export class FM7Browser extends FM7 {
         if (now - this._fpsTime >= 1000) {
             this._currentFPS = this._fpsCounter;
             this._fpsCounter = 0;
+            this._measuredSpeed = this._speedSimUs / 1000 / (now - this._fpsTime);
+            this._speedSimUs = 0;
             this._fpsTime = now;
         }
 
@@ -278,7 +341,7 @@ export class FM7Browser extends FM7 {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'square';
-        osc.frequency.value = BUZZER_TONE_HZ;
+        osc.frequency.value = BUZZER_TONE_HZ * this._speed;
         // Short ramps keep the edges from clicking.
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(0.15, now + 0.003);

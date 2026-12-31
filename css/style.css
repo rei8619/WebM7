@@ -2177,6 +2177,31 @@ select, textarea, input[type="text"] {
     background: var(--ui-accent);
     border-color: transparent;
 }
+/* 動作速度の切り替え */
+.speed-toggle {
+    display: flex;
+    align-items: center;
+    background: var(--ui-panel2);
+    border: 1px solid var(--ui-border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+}
+.speed-label { padding: 0 6px; font-size: 0.75rem; color: var(--ui-muted); white-space: nowrap; }
+.speed-btn {
+    padding: 5px 9px;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-family: inherit;
+    color: var(--ui-muted);
+    background: transparent;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.speed-btn:hover { color: var(--ui-text); border-color: transparent; }
+.speed-btn.active { font-weight: 700; color: var(--ui-accent-text); background: var(--ui-accent); }
+.speed-info { font-size: 0.75rem; color: var(--ui-muted); white-space: nowrap; }
 .scale-info {
     font-family: var(--font-mono);
     font-size: 0.6875rem;
@@ -3592,6 +3617,8 @@ body.ui-skin-avsx .hw-kbd-jack { border-color: #7c7b76; }
     .scale-toggle { padding: 2px; }
     .scale-fs { margin-left: 0; border-left: none; border-radius: 6px; padding: 3px 10px; font-size: 11px; }
     .rotate-btn { padding: 3px 10px; font-size: 11px; border-radius: 6px; }
+    .scale-left { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .speed-btn { min-width: 44px; min-height: 36px; font-size: 12px; }
     .stage { gap: 6px; }
     /* FM-7 / FM-NEW7: グリッドをやめて縦積み（画面 → 上面帯 → 外付けユニット） */
     body.hw-right .stage { display: flex; flex-direction: column; align-items: stretch; }
@@ -4195,3 +4222,10 @@ body {
 }
 .recent-notice[hidden] { display: none; }
 .recent-row.is-missing .recent-name { color: var(--ui-faint); }
+
+/* モバイルの操作バー: 速度ボタンを足しても幅の狭い画面で文字が収まるようにする */
+#mobileBar button { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+@media (max-width: 400px) {
+    #mobileBar { gap: 5px; }
+    #mobileBar button { font-size: 13px; }
+}

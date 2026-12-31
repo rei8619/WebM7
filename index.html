@@ -82,6 +82,15 @@
                 </div>
                 <!-- 画面の回転: 押すたびに右へ 90° ずつ回す（0° → 90° → 180° → 270° → 0°） -->
                 <button type="button" class="rotate-btn" id="rotateBtn" title="画面の回転: 押すたびに右へ 90° 回します" aria-label="画面の回転 0°">回転 0°</button>
+                <!-- 動作速度: 1倍が実機と同じ速さ。スマホ・タブレットでも表示する -->
+                <div class="speed-toggle" id="speedToggle" role="group" aria-label="動作速度">
+                    <span class="speed-label">速度</span>
+                    <button type="button" class="speed-btn" data-speed="0.5" aria-pressed="false" title="半分の速さ（スロー）">0.5倍</button>
+                    <button type="button" class="speed-btn active" data-speed="1" aria-pressed="true" title="実機と同じ速さ">1倍</button>
+                    <button type="button" class="speed-btn" data-speed="2" aria-pressed="false" title="2倍の速さ">2倍</button>
+                    <button type="button" class="speed-btn" data-speed="4" aria-pressed="false" title="4倍の速さ">4倍</button>
+                </div>
+                <span class="speed-info" id="speedInfo" title="この端末で実際に出ている速さ" hidden></span>
             </div>
             <span class="scale-info" id="scaleInfo"></span>
         </div>
@@ -397,6 +406,7 @@
                 <span class="mps-label">ON</span>
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
+            <button id="mobileSpeedBtn" title="動作速度: 押すたびに 1倍 → 2倍 → 4倍 → 0.5倍" aria-label="動作速度 1倍">1倍</button>
             <button id="mobileResetBtn" title="Reset">Reset</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
@@ -1346,7 +1356,7 @@ SOFTWARE.</pre>
 
 <script type="module">
 import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACHINE_FM77AV40, MACHINE_FM77AV40EX } from './core/fm7.js';
-import { FM7Browser } from './core/fm7_browser.js';
+import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
 import {
     GRAPH_MODE_CODES,
@@ -1835,6 +1845,39 @@ canvas.addEventListener('contextmenu', (e) => {
 // =========================================================================
 // Screenshot
 // =========================================================================
+
+// Emulation speed: always starts at x1. The measured speed is shown only when
+// the device cannot reach the selected one.
+{
+    const speedBtns = [...document.querySelectorAll('#speedToggle .speed-btn')];
+    const speedInfo = document.getElementById('speedInfo');
+    const mobileSpeedBtn = document.getElementById('mobileSpeedBtn');
+    const selectSpeed = (speed) => {
+        fm7.setSpeed(speed);
+        for (const b of speedBtns) {
+            const on = Number(b.dataset.speed) === speed;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', String(on));
+        }
+        mobileSpeedBtn.textContent = `${speed}倍`;
+        mobileSpeedBtn.setAttribute('aria-label', `動作速度 ${speed}倍`);
+        mobileSpeedBtn.classList.toggle('active', speed !== 1);
+        speedInfo.hidden = true;
+    };
+    for (const btn of speedBtns) {
+        btn.addEventListener('click', () => selectSpeed(Number(btn.dataset.speed)));
+    }
+    // Mobile action bar: one button that steps through the speeds.
+    mobileSpeedBtn.addEventListener('click', () => {
+        selectSpeed(SPEEDS[(SPEEDS.indexOf(fm7.speed) + 1) % SPEEDS.length]);
+    });
+    setInterval(() => {
+        const got = fm7.measuredSpeed;
+        const short = fm7._running && fm7.speed > 1 && got !== null && got < fm7.speed * 0.9;
+        speedInfo.hidden = !short;
+        if (short) speedInfo.textContent = `実測 ${got.toFixed(1)}倍`;
+    }, 1000);
+}
 
 document.getElementById('screenshotBtn').addEventListener('click', () => {
     // 200-line modes: canvas is 640x200, double vertically to 640x400
