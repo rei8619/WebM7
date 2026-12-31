@@ -135,7 +135,8 @@ async function machineFor(config) {
     const id = JSON.stringify([config, fileStamp]);
     if (machine && machine.id === id) return machine;
     const files = await romFiles();
-    const { core, ...values } = config;
+    const { core, noBios, ...values } = config;
+    if (noBios) for (const name of Object.keys(files)) if (/^(bios|itf)/i.test(name)) delete files[name];
     if (files['font.rom']) values.fontfile = '/rom/font.rom';
     const m = await Machine.create(await factories[core](), { config: values, files, module: { print() {}, printErr(t) { console.debug(t); } } });
     await dropMachine();
@@ -265,7 +266,7 @@ async function describe() {
     }
     const roms = new Set((await store.all('files')).filter(([, f]) => f.kind === '98').map(([key]) => key));
     const c = machine ? machine.setup.core : coreFor(options, await filesInDrives());
-    parts.push({ np2: 'ネコ2', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai(386)' }[c], `${options.cpu.toUpperCase()} ${options.mhz}MHz`, `BIOS：${roms.has('bios.rom') ? '実機' : '内蔵'}`,
+    parts.push({ np2: 'ネコ2', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai(386)' }[c], `${options.cpu.toUpperCase()} ${options.mhz}MHz`, `BIOS：${!roms.has('bios.rom') ? '内蔵' : options.realBios === false ? '内蔵（実機のものは休み）' : '実機'}`,
         `音源：${(BOARDS.find(([v]) => v === options.board) || [, '?'])[1]}${options.board ? `・ROM${options.soundRom === false ? 'なし' : [...roms].some((r) => /^sound/.test(r)) ? 'あり' : '内蔵'}` : ''}`);
     if (options.engine === 'fmgen') parts.push('fmgen');
     if (Object.keys(options.sound || {}).length) parts.push('ボードの設定を変更');
@@ -1271,6 +1272,8 @@ function fillSettings() {
     $('smooth').checked = settings.smooth;
     $('quickload').checked = !!options.quickload;
     $('opening').value = String(options.opening ?? 'auto');
+    $('real-bios').checked = options.realBios !== false;
+    store.get('files', 'bios.rom').then((f) => { $('real-bios-row').hidden = $('real-bios-hint').hidden = !f; });
     $('sound-rom').checked = options.soundRom !== false;
     $('sound-rom').disabled = !options.board;
     $('setup-line').hidden = !options.dip;
@@ -1305,6 +1308,7 @@ $('quickload').onchange = () => { setOptions({ quickload: $('quickload').checked
 $('opening').onchange = () => { const v = $('opening').value; setOptions({ opening: v === 'auto' ? v : +v }); showMachine(); toast('次のリセットから効きます'); };
 $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
+$('real-bios').onchange = () => again({ realBios: $('real-bios').checked });
 $('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
 $('setup-clear').onclick = () => again({ dip: undefined, msw: undefined });

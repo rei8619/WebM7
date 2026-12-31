@@ -74,7 +74,7 @@ const KAI_IMAGES = /\.(nfd|dcp|dcu|fdd|dip|fim|hdn|hds|slh|vhd|cue|ccd|cdm|mds|n
 export const needsKai = (file) => KAI_IMAGES.test(file);
 export const isCd = (file) => /\.(cue|ccd|cdm|mds|nrg|iso)$/i.test(file);
 
-export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false, soundRom: true, opening: 'auto' };
+export const MACHINE_DEFAULTS = { emulator: 'np2', cpu: '286', mhz: 10, memory: 3, board: 4, gdc: 25, quickload: false, soundRom: true, realBios: true, opening: 'auto' };
 
 /** A quick choice: what a machine of that time was. */
 export const PRESETS = [
@@ -101,6 +101,7 @@ export function configOf(s, files = []) {
         DIPswtch: [dip[0], (dip[1] & 0x7F) | (s.gdc === 5 ? 0 : 0x80), (dip[2] & 0x7F) | (s.cpu === 'v30' ? 0x80 : 0)],
     };
     Object.assign(c, soundConfig(s, core));
+    if (s.realBios === false) c.noBios = 1;        // its ROM stays in the store
     if (s.msw) c.MEMswtch = s.msw;
     if (isIa32(s.cpu)) [c.cpu_fami, c.cpu_mode, c.cpu_step, c.cpu_feat] = IA32[s.cpu];
     if (core === 'np21kai') { c.cpu_f_ex = 0; c.ide_type = [1, 1, 2, 0]; }

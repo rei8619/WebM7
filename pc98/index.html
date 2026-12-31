@@ -123,6 +123,8 @@
       <label>音源ボード <select id="board"></select></label>
       <label><input type="checkbox" id="sound-rom"> 音源ボードのROM（サウンドBIOS）を使う</label>
       <p class="hint">BASICで動く古いゲームが「Out of string space」や「Out of memory」で止まる時は、切るか、音源ボードを「なし」にしてみてください。切っても、音源を直接鳴らすゲームの音は出ます。</p>
+      <label id="real-bios-row" hidden><input type="checkbox" id="real-bios"> 追加した本体のBIOS（実機のROM）を使う</label>
+      <p id="real-bios-hint" class="hint" hidden>切ると、内蔵のBIOSで動きます。追加したROMは消えません。動かない時や、音や速さの聴き比べに使えます。ゲームごとに覚えます。</p>
       <label>GDCクロック <select id="gdc"><option value="25">2.5 MHz（標準）</option><option value="5">5 MHz</option></select></label>
       <label>エミュレータ <select id="emulator"><option value="np2">自動（ネコ2を優先）</option><option value="kai">ネコ2kai</option></select></label>
       <p id="core-line" class="hint"></p>
