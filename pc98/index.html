@@ -43,13 +43,15 @@
     <button data-tap="menu">メニュー</button>
   </div>
 
-  <div id="switch" role="group" aria-label="画面の操作"><button id="use-pad"><i>🎮</i> パッド</button><button id="use-keyboard"><i>⌨</i> キーボード</button></div>
+  <div id="switch" role="group" aria-label="画面の操作"><button id="use-pad"><i>🎮</i> パッド</button><button id="use-mouse"><i>🖱</i> マウス</button><button id="use-keyboard"><i>⌨</i> キーボード</button></div>
   <div id="resets" role="group" aria-label="リセット"><button id="reset-tap">リセット</button><button id="help-tap">HELP</button><button id="help-reset">HELP＋リセット</button></div>
   <div id="pad" class="pad" aria-label="方向パッド"><b></b><b></b></div>
   <div id="pad-extra">
-    <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button>
+    <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button><button data-pad="s5"></button>
   </div>
   <div id="pad-main"><button id="rapid-tap" data-tap="rapid"></button><button data-pad="b"></button><button data-pad="a"></button><button id="pause-tap" data-tap="pause">一時停止</button></div>
+  <div id="mouse-area" aria-label="マウスを動かす面"><span>なぞる：動かす<br>軽くたたく：左クリック<br>2本指でたたく・長押し：右クリック</span></div>
+  <div id="mouse-buttons"><button data-mouse="1">左</button><button data-mouse="2">右</button></div>
   <div id="keyboard" hidden></div>
 
   <section id="sheet" hidden aria-label="メニュー">
@@ -89,7 +91,8 @@
       <label>本体の音量 <input type="range" id="volume" min="0" max="150" step="5"></label>
       <label>MIDIの音量 <input type="range" id="midi-volume" min="0" max="300" step="5"></label>
       <label>マウスの速さ <input type="range" id="mouse-speed" min="25" max="300" step="5"></label>
-      <p class="hint">画面を指でなぞるとマウスが動きます。軽くたたくと左ボタン、2本指でたたくと右ボタン、たたいてすぐなぞるとドラッグです。</p>
+      <p class="hint">画面を指でなぞるとマウスが動きます。軽くたたくと左ボタン、2本指でたたくか、指を動かさずに長押しすると右ボタン、たたいてすぐなぞるとドラッグです。</p>
+      <p class="hint">「マウス」を押すと、画面の下でも同じ操作ができます。「左」を押したままなぞるとドラッグです。パッドとマウスのどちらを使うかは、ゲームごとに覚えます。</p>
       <label><input type="checkbox" id="show-pad"> 画面のゲームパッドを出す</label>
       <label><input type="checkbox" id="smooth"> 画面をなめらかに拡大する</label>
       <label><input type="checkbox" id="rapid"> 連射を使う</label>

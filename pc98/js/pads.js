@@ -32,7 +32,7 @@ export const PAD_ACTIONS = [
     ['機能', [
         ['cmd:rewind', '巻き戻し（押す間）'], ['cmd:quicksave', 'クイックセーブ'], ['cmd:quickload', 'クイックロード'],
         ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speednormal', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'], ['cmd:rapid', '連射の入・切'], ['cmd:pause', '一時停止'],
-        ['cmd:disks', 'ディスクを開く'], ['cmd:keyboard', 'キーボードを開く・閉じる'],
+        ['cmd:disks', 'ディスクを開く'], ['cmd:keyboard', 'キーボードを開く・閉じる'], ['cmd:mouse', 'パッドとマウスの切り替え'],
     ]],
     ['ゲーム操作', [
         ['both:Space:1', 'スペース＋トリガー1'], ['both:Enter:2', 'リターン＋トリガー2'], ['joy:1', 'トリガー1'], ['joy:2', 'トリガー2'],
@@ -77,6 +77,7 @@ export class PadOutput {
         this._held = new Map();     // button -> { action, every, down, count } being held
         this.rapid = true;          // the switch for all rapid buttons
         this._menu = null;          // buttons in the machine's setup menu
+        this._over = null;          // buttons of the mouse mode
     }
 
     configure(settings) {
@@ -90,6 +91,13 @@ export class PadOutput {
         if (buttons === this._menu) return;
         this.releaseAll();
         this._menu = buttons;
+    }
+    /** In the mouse mode: these buttons, and all others as set. null: as set. */
+    get over() { return this._over; }
+    set over(buttons) {
+        if (buttons === this._over) return;
+        this.releaseAll();
+        this._over = buttons;
     }
     get _mode() { return this._menu ? 'cursor' : this.settings.directions; }
 
@@ -137,7 +145,7 @@ export class PadOutput {
         if (on === this._held.has(name)) return;
         // A button lets go of what it pressed, even after a new assignment.
         if (on) {
-            const own = this._menu && this._menu[name], action = own || this.settings.buttons[name] || '';
+            const own = (this._menu && this._menu[name]) || (this._over && this._over[name]), action = own || this.settings.buttons[name] || '';
             const held = { action, every: !own && canRapid(action) ? (this.settings.rapid || {})[name] || 0 : 0, down: false, count: 0 };
             this._held.set(name, held);
             this._act(held, true);
@@ -171,10 +179,10 @@ export class PadOutput {
 
 // ---- On-screen pad ----
 
-export const TOUCH_BUTTONS = [['a', 'A'], ['b', 'B'], ['s1', '1'], ['s2', '2'], ['s3', '3'], ['s4', '4']];
+export const TOUCH_BUTTONS = [['a', 'A'], ['b', 'B'], ['s1', '1'], ['s2', '2'], ['s3', '3'], ['s4', '4'], ['s5', '5']];
 export const TOUCH_DEFAULTS = {
     directions: 'both',
-    buttons: { a: 'both:Space:1', b: 'both:Enter:2', s1: 'key:Convert', s2: 'key:NonConvert', s3: 'key:Escape', s4: 'mouse:1' },
+    buttons: { a: 'both:Space:1', b: 'both:Enter:2', s1: 'key:Convert', s2: 'key:NonConvert', s3: 'key:Escape', s4: 'mouse:1', s5: 'mouse:2' },
 };
 
 /** Direction bits for a touch at (x, y) from the centre of a pad of radius r. */
@@ -253,6 +261,12 @@ export const CONTROLLER_DEFAULTS = {
     },
 };
 
+/** The speed a stick asks for: nothing near the middle, slow for a small tilt, 1 at the edge. */
+export function tilt(x, y) {
+    const r = Math.hypot(x, y), v = Math.min(1, Math.max(0, (r - 0.15) / 0.8)) ** 1.8;
+    return v ? [x / r * v, y / r * v] : [0, 0];
+}
+
 export class Controller {
     /** @param {PadOutput} output */
     constructor(output) {
@@ -260,7 +274,8 @@ export class Controller {
         this._timer = 0;
         this._down = new Set();
         this.name = '';
-        this.stick = [0, 0];        // the right stick, for the mouse
+        this.stick = [0, 0];        // how fast the mouse goes
+        this.mousing = false;       // the mouse mode: the left stick moves the mouse too
         // While set, presses go there (for the settings) and not to the machine.
         this.capture = null;
         this.onChange = null;       // a controller came or went
@@ -293,11 +308,11 @@ export class Controller {
             else this._output.setButton(i, now);
         }
         if (this.capture) { this._output.releaseAll(); return; }
-        const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
-        this.stick = Math.hypot(rx, ry) > 0.2 ? [rx, ry] : [0, 0];
         const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
+        const r = tilt(pad.axes[2] || 0, pad.axes[3] || 0), l = this.mousing ? tilt(x, y) : [0, 0];
+        this.stick = [r[0] + l[0], r[1] + l[1]];
         let bits = 0;
-        if (Math.hypot(x, y) > 0.45) {
+        if (!this.mousing && Math.hypot(x, y) > 0.45) {
             if (y < -0.3) bits |= UP; else if (y > 0.3) bits |= DOWN;
             if (x < -0.3) bits |= LEFT; else if (x > 0.3) bits |= RIGHT;
         }

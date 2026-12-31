@@ -17,10 +17,12 @@ const el = (tag, text = '', props = {}) => Object.assign(document.createElement(
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
-    midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches,
+    midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {},
     rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
+// Settings from before the fifth small button: everything else stays as it was.
+if (settings.touch.buttons.s5 === undefined) settings.touch = { ...settings.touch, buttons: { ...settings.touch.buttons, s5: TOUCH_DEFAULTS.buttons.s5 } };
 const saveSettings = () => { try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 // ---- messages
@@ -73,6 +75,9 @@ async function findGame() {
     if (game && !own && game.plain) own = Object.values(settings.games).find((g) => g.plain === game.plain);
     options = { ...MACHINE_DEFAULTS, ...(own ? own.machine : settings.machine) };
     if (game) game.known = !!own;
+    // The pad or the mouse, as it was used with this game
+    const mode = game && settings.controls[game.plain || game.id];
+    if (mode !== undefined && mode !== null) { setMode(mode); look(); }
 }
 /** The user chose something: remember it for this game, or for all when there is no disk. */
 function setOptions(change) {
@@ -740,18 +745,19 @@ function sendMouse(dx, dy) {
     if (machine) machine.mouse(x, y, mouse.buttons);
 }
 /** A tap is over before the game looks: hold the button for some frames. */
-function click(n) { mouseButton(n, true); mouse.ends.push([n, 5]); }
+/** Nothing to do while the button is held already. */
+function click(n) { if (mouse.buttons & n) return; mouseButton(n, true); mouse.ends.push([n, n === 2 ? 8 : 5]); }
 function clickEnds() {
     for (const e of mouse.ends) if (--e[1] === 0) mouseButton(e[0], false);
     mouse.ends = mouse.ends.filter((e) => e[1] > 0);
 }
 function moveMouse(dt) {
-    const v = 420 * dt * settings.mouse / 100;
+    const v = 560 * dt * settings.mouse / 100;
     let [x, y] = controller.stick;
     for (const out of [touchOut, controllerOut]) {
         const b = out.mouseBits;
-        x += (b & 8 ? 0.6 : 0) - (b & 4 ? 0.6 : 0);
-        y += (b & 2 ? 0.6 : 0) - (b & 1 ? 0.6 : 0);
+        x += (b & 8 ? 0.45 : 0) - (b & 4 ? 0.45 : 0);
+        y += (b & 2 ? 0.45 : 0) - (b & 1 ? 0.45 : 0);
     }
     if (x || y) sendMouse(x * v, y * v);
 }
@@ -767,6 +773,11 @@ function command(name, on, source) {
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
     else if (name === 'pause') setPaused(!paused);
+    else if (name === 'mouse') {
+        setMode(settings.mousing ? beforeMouse ?? (matchMedia('(pointer: coarse)').matches ? 'pad' : '') : 'mouse');
+        rememberMode(); look(); fillSettings();
+        toast(settings.mousing ? 'マウス（スティックで動かす、A 左クリック、B 右クリック）' : 'パッド');
+    }
     else if (name === 'rapid') {
         if (rapidButtons()) { setRapid(!settings.rapid); toast(`連射 ${settings.rapid ? '入' : '切'}`); return; }
         // Nothing to fire yet: start with the A button of the pad in use.
@@ -816,23 +827,30 @@ function showKeyboard(on) {
     if (on) closeSheet();
     showSwitch();
 }
-function showSwitch() {
-    const typing = !$('keyboard').hidden;
-    $('use-keyboard').setAttribute('aria-pressed', typing);
-    $('use-pad').setAttribute('aria-pressed', !typing && settings.pad);
+const mode = () => (settings.mousing ? 'mouse' : settings.pad ? 'pad' : '');
+let beforeMouse = null;
+function setMode(name) {
+    if (name === 'mouse' && !settings.mousing) beforeMouse = mode();
+    settings.mousing = name === 'mouse'; settings.pad = name === 'pad';
 }
-/** The pad or the keyboard; the one that is there already goes away. */
+const MOUSE_BUTTONS = { 0: 'mouse:1', 1: 'mouse:2' };       // A and B of a controller
+function rememberMode() { if (game) settings.controls = { ...settings.controls, [game.plain || game.id]: mode() }; saveSettings(); }
+function showSwitch() {
+    const now = $('keyboard').hidden ? mode() : 'keyboard';
+    for (const name of ['pad', 'mouse', 'keyboard']) $(`use-${name}`).setAttribute('aria-pressed', now === name);
+}
+/** The pad, the mouse or the keyboard; the one that is there already goes away. */
 function useControls(which) {
-    const typing = !$('keyboard').hidden, now = typing ? 'keyboard' : settings.pad ? 'pad' : '';
+    const now = $('keyboard').hidden ? mode() : 'keyboard';
     const next = now === which ? '' : which;
     touchOut.releaseAll();
-    if (next !== 'keyboard') settings.pad = next === 'pad';
-    saveSettings();
+    if (next !== 'keyboard' && now !== 'keyboard' || next && next !== 'keyboard') { setMode(next); rememberMode(); }
     look();
     showKeyboard(next === 'keyboard');
     fillSettings();
 }
 $('use-pad').onclick = () => useControls('pad');
+$('use-mouse').onclick = () => useControls('mouse');
 $('use-keyboard').onclick = () => useControls('keyboard');
 $('reset-tap').onclick = () => resetNow(false);
 $('help-reset').onclick = () => resetNow(true);
@@ -850,40 +868,73 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (downNow.delete(e.code)) { e.preventDefault(); keys.release(e.code); } });
 addEventListener('blur', () => { downNow.clear(); keys.releaseAll(); });
 
-// The screen as a trackpad
-{
+/** Fingers on `area` move the mouse. `free`: not on a button in it. `scale`: dots of the machine for a pixel. */
+function trackpad(area, free, scale) {
     const c = $('canvas'), touches = new Map();
-    let moved = 0, began = 0, most = 0, drag = false, tapped = 0;
-    const scale = () => 640 / c.getBoundingClientRect().width * settings.mouse / 100;
-    c.addEventListener('pointerdown', (e) => {
-        if (document.pointerLockElement === c) return;
+    let moved = 0, began = 0, most = 0, drag = false, tapped = 0, right = false, timer = 0;
+    const letGo = () => {
+        clearTimeout(timer);
+        if (drag) mouseButton(1, false);
+        if (right) mouseButton(2, false);
+        drag = right = false;
+    };
+    area.addEventListener('pointerdown', (e) => {
+        if (document.pointerLockElement === c || !free(e)) return;
         e.preventDefault();
-        c.setPointerCapture(e.pointerId);
-        touches.set(e.pointerId, [e.clientX, e.clientY]);
+        const now = performance.now();
+        area.setPointerCapture(e.pointerId);
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0 });
+        clearTimeout(timer);
         if (touches.size === 1) {
-            moved = 0; most = 1; began = performance.now();
-            drag = began - tapped < 280;
-            if (drag) mouseButton(1, true);
-        } else most = Math.max(most, touches.size);
-        if (e.pointerType === 'mouse' && c.requestPointerLock) { const p = c.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
+            moved = 0; most = 1; began = now;
+            if (e.pointerType === 'mouse' && e.button === 2) { right = true; mouseButton(2, true); }
+            else if (now - tapped < 280) { drag = true; mouseButton(1, true); }
+            // One finger that stays where it is: the right button, until it is lifted.
+            else if (e.pointerType !== 'mouse') timer = setTimeout(() => { if (moved <= 6 && !mouse.buttons) { right = true; mouseButton(2, true); } }, 500);
+        } else {
+            most = Math.max(most, touches.size);
+            if (drag) letGo();
+        }
+        if (e.pointerType === 'mouse' && area.contains(c) && c.requestPointerLock) { const p = c.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
     });
-    c.addEventListener('pointermove', (e) => {
-        if (document.pointerLockElement === c) { sendMouse(e.movementX * scale(), e.movementY * scale()); return; }
+    area.addEventListener('pointermove', (e) => {
+        if (document.pointerLockElement === c) { if (area.contains(c)) sendMouse(e.movementX * scale(), e.movementY * scale()); return; }
         const t = touches.get(e.pointerId);
-        if (!t || [...touches.keys()][0] !== e.pointerId) return;
-        const dx = e.clientX - t[0], dy = e.clientY - t[1];
-        t[0] = e.clientX; t[1] = e.clientY;
-        moved += Math.hypot(dx, dy);
+        if (!t) return;
+        const dx = e.clientX - t.x, dy = e.clientY - t.y;
+        t.x = e.clientX; t.y = e.clientY;
+        t.far += Math.hypot(dx, dy);
+        if (most > 1) return;           // two fingers do not move the mouse
+        moved = t.far;
+        if (moved > 6) clearTimeout(timer);
         if (moved > 6 || drag) sendMouse(dx * scale(), dy * scale());
     });
     const end = (e) => {
-        if (!touches.delete(e.pointerId) || touches.size) return;
-        if (drag) { mouseButton(1, false); drag = false; }
-        if (e.type === 'pointerup' && moved <= 6 && performance.now() - began < 350) { click(most > 1 ? 2 : 1); tapped = most > 1 ? 0 : performance.now(); }
+        const t = touches.get(e.pointerId);
+        if (!t) return;
+        touches.delete(e.pointerId);
+        if (most > 1) moved = Math.max(moved, t.far > 30 ? Infinity : 0);     // fingers of a two-finger tap slip a little
+        if (touches.size) return;
+        const held = drag || right, was = drag;
+        letGo();
+        if (e.type !== 'pointerup' || (held && !was)) return;
+        const time = performance.now() - began;
+        if (most > 1) { if (moved <= 30 && time < 700) click(2); tapped = 0; }
+        else if (moved <= 6 && time < 500) { click(1); tapped = performance.now(); }
     };
-    for (const type of ['pointerup', 'pointercancel']) c.addEventListener(type, end);
-    c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    for (const type of ['pointerup', 'pointercancel']) area.addEventListener(type, end);
+    for (const type of ['touchstart', 'touchmove']) area.addEventListener(type, (e) => { if (free(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+    area.addEventListener('contextmenu', (e) => { if (free(e)) e.preventDefault(); });
+}
+{
+    // The second finger may land beside the picture: listen on all of the screen area.
+    const c = $('canvas');
+    trackpad($('screen'), (e) => e.target === c || e.target === $('screen'), () => 640 / c.getBoundingClientRect().width * settings.mouse / 100);
+    trackpad($('mouse-area'), () => true, () => 1.6 * settings.mouse / 100);
+    for (const b of document.querySelectorAll('[data-mouse]')) {
+        const press = (on) => () => { b.classList.toggle('active', on); mouseButton(+b.dataset.mouse, on); };
+        holdButton(b, press(true), press(false));
+    }
     const locked = (on) => (e) => {
         if (document.pointerLockElement !== c || e.button === 1) return;
         mouseButton(e.button === 2 ? 2 : 1, on);
@@ -1070,8 +1121,8 @@ const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings
 change('volume', (e) => { settings.volume = +e.value; }, volumes);
 change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
 change('mouse-speed', (e) => { settings.mouse = +e.value; });
-const look = () => { showSwitch(); document.body.classList.toggle('no-pad', !settings.pad); $('canvas').classList.toggle('smooth', settings.smooth); };
-change('show-pad', (e) => { settings.pad = e.checked; }, look);
+const look = () => { showSwitch(); document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
+change('show-pad', (e) => { setMode(e.checked ? 'pad' : ''); rememberMode(); }, look);
 change('smooth', (e) => { settings.smooth = e.checked; }, look);
 const again = (o) => {
     setOptions(o);
@@ -1107,7 +1158,9 @@ $('game-reset').onclick = () => {
 // ---- pads
 
 function padLabels() {
-    for (const [id] of TOUCH_BUTTONS) padButtons[id].textContent = actionLabel(settings.touch.buttons[id]).replace('（押す間）', '').replace('＋', '＋\n');
+    // The mouse mode has its own, bigger ones.
+    for (const [id] of TOUCH_BUTTONS) padButtons[id].classList.toggle('mouse-button', /^mouse:/.test(settings.touch.buttons[id]));
+    for (const [id] of TOUCH_BUTTONS) padButtons[id].textContent = actionLabel(settings.touch.buttons[id]).replace('（押す間）', '').replace(/^マウス(.)ボタン$/, '$1クリック').replace('＋', '＋\n');
 }
 function assignments(box, which, buttons, defaults, output) {
     const rows = [];
@@ -1143,7 +1196,7 @@ assignTouch();
 const controllerRows = () => assignments('controller-settings', 'controller', CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, controllerOut);
 controllerRows();
 controller.onChange = () => {
-    $('controller-name').textContent = controller.name ? `接続中：${controller.name.replace(/\(.*/, '')}。右スティックはマウスを動かします。` : 'コントローラーをBluetoothでつなぎ、ボタンを1つ押すと使えます。右スティックはマウスを動かします。';
+    $('controller-name').textContent = controller.name ? `接続中：${controller.name.replace(/\(.*/, '')}。右スティックはいつもマウスを動かします。「マウス」モードでは左スティックでも動き、Aが左クリック、Bが右クリックになります。` : 'コントローラーをBluetoothでつなぎ、ボタンを1つ押すと使えます。右スティックはマウスを動かします。';
     if (controller.name && running) toast('コントローラーがつながりました');
 };
 controller.onChange();
