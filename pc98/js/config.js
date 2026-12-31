@@ -92,11 +92,13 @@ export function coreFor(s, files = []) {
 export function configOf(s, files = []) {
     const core = coreFor(s, files);
     if (core === 'np21kai' && !isIa32(s.cpu)) s = { ...s, cpu: '386' };     // a CD-ROM drive needs the later machines
+    const dip = s.dip || [0x3E, 0x73, 0x7B];
     const c = {
         core, pc_model: 'VX', ...clockOf(s.mhz), ExMemory: Math.min(s.memory, core === 'np21kai' ? 63 : 13), SNDboard: s.board, SNDnoROM: s.soundRom === false ? 1 : 0, optMPU98: 0x82,
-        // SW2-8 off: GDC at 2.5 MHz; SW3-8 on: V30
-        DIPswtch: [0x3E, s.gdc === 5 ? 0x73 : 0xF3, s.cpu === 'v30' ? 0xFB : 0x7B],
+        // SW2-8 off: GDC at 2.5 MHz; SW3-8 on: V30. The others as the machine's setup menu left them.
+        DIPswtch: [dip[0], (dip[1] & 0x7F) | (s.gdc === 5 ? 0 : 0x80), (dip[2] & 0x7F) | (s.cpu === 'v30' ? 0x80 : 0)],
     };
+    if (s.msw) c.MEMswtch = s.msw;
     if (isIa32(s.cpu)) [c.cpu_fami, c.cpu_mode, c.cpu_step, c.cpu_feat] = IA32[s.cpu];
     if (core === 'np21kai') { c.cpu_f_ex = 0; c.ide_type = [1, 1, 2, 0]; }
     return c;

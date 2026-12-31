@@ -3,7 +3,7 @@ import { Machine, Rewind, STATE_VERSION } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
-import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai } from './config.js';
+import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32 } from './config.js';
 import { takeCds } from './cd.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
@@ -138,7 +138,7 @@ async function loadDisk(m, id, pages, size) {
 }
 const putIn = (m, kind, drive, id) => { if (kind === 'fdd') m.setFdd(drive, id); else if (kind === 'hdd') m.setHdd(drive, id); else m.setCd(id); };
 /** Switch on with what is in the drives. */
-async function boot() {
+async function boot(help = false) {
     await findGame();
     const m = await machineFor(configOf(options, await filesInDrives()));
     for (const kind of ['hdd', 'cd', 'fdd']) {
@@ -154,10 +154,45 @@ async function boot() {
     saveSettings();
     sound.machineReset();
     m.reset();
+    setupMenu(help ? m : null);
     noTrouble();
     rewind.clear();
     setPaused(false);
     play();
+}
+
+// ---- the machine's own setup menu: HELP held down over a reset
+
+// The menu looks for the key some way into the start: hold it for 3 seconds.
+const HELP_KEY = 0x3F, HELP_FRAMES = 180;
+let setup = null;               // { machine, frames, before } while the menu may be open
+function setupMenu(m) {
+    setup = m && { machine: m, frames: HELP_FRAMES, before: JSON.stringify(m.switches()) };
+    touchOut.menu = m && { a: 'key:Enter', b: 'key:Escape' };
+    controllerOut.menu = m && { 0: 'key:Enter', 1: 'key:Escape' };
+    if (m) m.key(HELP_KEY, true);
+}
+function setupFrame() {
+    if (setup.machine !== machine) { setupMenu(null); return; }
+    if (setup.frames > 0) { if (--setup.frames === 0) machine.key(HELP_KEY, false); return; }
+    if (machine.lamps() || trouble) endSetup();
+}
+/** The menu is over, a disk is read or asked for: keep what was chosen there. */
+function endSetup() {
+    const now = machine.switches(), changed = JSON.stringify(now) !== setup.before;
+    setupMenu(null);
+    if (!changed) return;
+    const o = { dip: now.dip, msw: now.msw, gdc: now.dip[1] & 0x80 ? 25 : 5 };
+    if (!isIa32(options.cpu)) o.cpu = now.dip[2] & 0x80 ? 'v30' : '286';
+    setOptions(o);
+    fillSettings();
+    toast('設定メニューの変更を記憶しました');
+}
+async function resetNow(help) {
+    sound.start().catch(() => {});
+    if (running && !trouble && !confirm(help ? 'リセットして、本体の設定メニューを開きますか？ セーブしていない続きは消えます。' : 'リセットしますか？ セーブしていない続きは消えます。')) return;
+    try { await boot(help); closeSheet(); } catch (e) { failed('起動できませんでした', e); return; }
+    if (help) toast('設定メニュー：十字キーで選ぶ、Aで決定、Bで戻る');
 }
 
 // ---- when a disk does not start
@@ -184,7 +219,7 @@ async function describe() {
     return parts.join('／');
 }
 const TROUBLE = [
-    ['disk', /<3705> <3905> <4605> <6005>/, 'このディスクからは起動できませんでした。ゲームの1枚目（システムディスク）か確かめてください。'],
+    ['disk', /<3705> <3905> <4605> <6005> <4705>/, 'このディスクからは起動できませんでした。ゲームの1枚目（システムディスク）か確かめてください。'],
     ['disk', /^How many files/i, 'BASICが答えを待っています。リターンキーで進むことがあります。進まない時は、ゲームの1枚目のディスクか確かめてください。'],
     ['basic', /^Out of (string space|memory)/i, 'BASICがメモリー不足などで止まっているようです。音源をなくすと動くことがあります。'],
     ['basic', /^(Disk I\/O error|Syntax error|Illegal function call|Type mismatch|File not found|Device I\/O error)/i, 'BASICのプログラムがエラーで止まっているようです。設定を変えると動くことがあります。'],
@@ -272,6 +307,7 @@ function loop(now) {
             const late = performance.now() - begin > 30;
             const lastOne = owed < one || late;
             machine.frame(lastOne);
+            if (setup) setupFrame();
             loading--;
             keys.frame();
             touchOut.frame();
@@ -658,6 +694,7 @@ async function putState(s) {
     for (const d of s.disks) await loadDisk(m, d.id, d.pages, d.size);
     keys.releaseAll();
     sound.hushModule();
+    setupMenu(null);
     m.load(s);
     sound.midi.put(s.midi);
     sound.restoreModule();
@@ -797,6 +834,9 @@ function useControls(which) {
 }
 $('use-pad').onclick = () => useControls('pad');
 $('use-keyboard').onclick = () => useControls('keyboard');
+$('reset-tap').onclick = () => resetNow(false);
+$('help-reset').onclick = () => resetNow(true);
+holdButton($('help-tap'), () => { $('help-tap').classList.add('active'); keys.press('End'); }, () => { $('help-tap').classList.remove('active'); keys.release('End'); });
 
 const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet') && !e.target.closest('button');
 const downNow = new Set();
@@ -1021,6 +1061,7 @@ function fillSettings() {
     $('quickload').checked = !!options.quickload;
     $('sound-rom').checked = options.soundRom !== false;
     $('sound-rom').disabled = !options.board;
+    $('setup-line').hidden = !options.dip;
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
 change('speed', (e) => { settings.speed = +e.value; }, banner);
@@ -1052,6 +1093,7 @@ $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
 $('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
+$('setup-clear').onclick = () => again({ dip: undefined, msw: undefined });
 $('game-reset').onclick = () => {
     const plain = game.plain;
     settings.games = Object.fromEntries(Object.entries(settings.games).filter(([id, g]) => id !== game.id && !(plain && g.plain === plain)));

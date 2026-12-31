@@ -44,6 +44,7 @@
   </div>
 
   <div id="switch" role="group" aria-label="画面の操作"><button id="use-pad"><i>🎮</i> パッド</button><button id="use-keyboard"><i>⌨</i> キーボード</button></div>
+  <div id="resets" role="group" aria-label="リセット"><button id="reset-tap">リセット</button><button id="help-tap">HELP</button><button id="help-reset">HELP＋リセット</button></div>
   <div id="pad" class="pad" aria-label="方向パッド"><b></b><b></b></div>
   <div id="pad-extra">
     <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button>
@@ -117,6 +118,7 @@
       <label>GDCクロック <select id="gdc"><option value="25">2.5 MHz（標準）</option><option value="5">5 MHz</option></select></label>
       <label>エミュレータ <select id="emulator"><option value="np2">自動（ネコ2を優先）</option><option value="kai">ネコ2kai</option></select></label>
       <p id="core-line" class="hint"></p>
+      <p id="setup-line" class="hint" hidden>本体の設定メニュー（HELP＋リセット）で変えたスイッチを使っています。 <button id="setup-clear">元に戻す</button></p>
       <p class="hint">画面の乱れるゲーム（ドラゴンバスターなど）は「自動」のままで。386以上のCPU、Sound Blaster 16など一部のボード、一部のディスク形式、CD-ROMを使うと、自動でネコ2kaiに切り替わります。音楽が途中で切れたり速すぎたりするゲームは、クロックを下げてください。</p>
       <div class="buttons"><button id="game-reset" hidden>このゲームを標準の設定に戻す</button></div>
       <h2 id="rom-head">本体のROM・BIOS（任意）</h2>

@@ -76,12 +76,22 @@ export class PadOutput {
         this._dirKey = null;
         this._held = new Map();     // button -> { action, every, down, count } being held
         this.rapid = true;          // the switch for all rapid buttons
+        this._menu = null;          // buttons in the machine's setup menu
     }
 
     configure(settings) {
         this.releaseAll();
         this.settings = settings;
     }
+
+    /** In the machine's setup menu: cursor keys, and these buttons. null: as set. */
+    get menu() { return this._menu; }
+    set menu(buttons) {
+        if (buttons === this._menu) return;
+        this.releaseAll();
+        this._menu = buttons;
+    }
+    get _mode() { return this._menu ? 'cursor' : this.settings.directions; }
 
     releaseAll() {
         this.setDirection(0);
@@ -93,10 +103,10 @@ export class PadOutput {
     }
 
     /** Direction bits while they move the mouse. */
-    get mouseBits() { return this.settings.directions === 'mouse' ? this._bits : 0; }
+    get mouseBits() { return this._mode === 'mouse' ? this._bits : 0; }
 
     _updateLines() {
-        const mode = this.settings.directions;
+        const mode = this._mode;
         let low = (mode === 'joystick' || mode === 'both') ? this._bits : 0;
         for (const { action, down } of this._held.values()) {
             if (!down) continue;
@@ -111,7 +121,7 @@ export class PadOutput {
     setDirection(bits) {
         if (bits === this._bits) return;
         this._bits = bits;
-        const mode = this.settings.directions;
+        const mode = this._mode;
         this._updateLines();
         if (mode === 'joystick' || mode === 'mouse') return;
         // The cursor keys have no diagonals: keep to the vertical one.
@@ -127,8 +137,8 @@ export class PadOutput {
         if (on === this._held.has(name)) return;
         // A button lets go of what it pressed, even after a new assignment.
         if (on) {
-            const action = this.settings.buttons[name] || '';
-            const held = { action, every: canRapid(action) ? (this.settings.rapid || {})[name] || 0 : 0, down: false, count: 0 };
+            const own = this._menu && this._menu[name], action = own || this.settings.buttons[name] || '';
+            const held = { action, every: !own && canRapid(action) ? (this.settings.rapid || {})[name] || 0 : 0, down: false, count: 0 };
             this._held.set(name, held);
             this._act(held, true);
         } else {

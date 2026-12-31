@@ -18,7 +18,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #app {
   height: 100%; display: grid;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  grid-template: "screen screen" auto "tl tr" auto "switch switch" auto "extra extra" auto "pad main" minmax(0, 1fr) / 1fr 1fr;
+  grid-template: "screen screen" auto "tl tr" auto "switch switch" auto "resets resets" auto "extra extra" auto "pad main" minmax(0, 1fr) / 1fr 1fr;
 }
 #screen { grid-area: screen; position: relative; background: #000; display: flex; justify-content: center; align-items: center; min-width: 0; min-height: 0; }
 #canvas { display: block; width: 100%; height: auto; max-height: 60dvh; object-fit: contain; image-rendering: pixelated; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -44,6 +44,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #switch button:first-child { border-radius: 8px 0 0 8px; } #switch button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
 #switch i { font-style: normal; }
 #switch [aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #10180c; font-weight: 600; }
+#resets { grid-area: resets; display: flex; gap: 6px; padding: 0 8px 8px; }
+#resets button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 2px; font-size: 13px; white-space: nowrap; } #resets #help-reset { flex-grow: 1.5; } #help-tap { touch-action: none; }
 .pad, #pad-main button { touch-action: none; }
 #pad { grid-area: pad; place-self: center; width: min(46vw, 210px, 100%); aspect-ratio: 1; position: relative; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #pad b { position: absolute; background: var(--key); border-radius: 8px; pointer-events: none; }
@@ -65,7 +67,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #pad-extra button { flex: 1 1 0; min-width: 0; padding: 2px; font-size: 12px; touch-action: none; overflow: hidden; }
 body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pad, body.typing #pad-main, body.typing #pad-extra { display: none; }
 
-#keyboard { grid-column: 1 / -1; grid-row: 4 / -1; align-self: end; padding: 4px; background: var(--panel); width: 100%; justify-self: center; }
+#keyboard { grid-column: 1 / -1; grid-row: 5 / -1; align-self: end; padding: 4px; background: var(--panel); width: 100%; justify-self: center; }
 .kbd-bar { display: flex; gap: 6px; padding-bottom: 5px; } .kbd-bar button { flex: 1; min-height: 34px; padding: 2px; font-size: 13px; }
 .kbd-bar button.on { background: var(--on); border-color: var(--on); color: #10180c; }
 .kbd-page { flex: 1 1 0; min-width: 0; } .kbd-page + .kbd-page, #keyboard.ten .kbd-page { display: none; } #keyboard.ten .kbd-page + .kbd-page { display: block; }
@@ -119,11 +121,12 @@ body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pa
 
 /* Lying on its side: the hands left and right, the picture between them. */
 @media (orientation: landscape) and (max-height: 600px) {
-  #app { grid-template: "tl screen tr" auto "switch screen extra" auto "pad screen main" minmax(0, 1fr) / 150px minmax(0, 1fr) 150px; }
+  #app { grid-template: "tl screen tr" auto "switch screen extra" auto "resets screen main" auto "pad screen main" minmax(0, 1fr) / 150px minmax(0, 1fr) 150px; }
   #canvas { width: auto; height: auto; max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-bottom)); aspect-ratio: 1.6; flex: 0 1 100%; }
   .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 6px; } .tools button { font-size: 12px; min-height: 40px; }
   #switch { padding: 0 6px; align-self: start; } #switch button { font-size: 11px; line-height: 1.3; } #switch i { display: block; font-size: 14px; }
   .tools button:first-child { grid-column: 1 / -1; }
+  #resets { padding: 5px 6px 0; gap: 4px; flex-wrap: wrap; } #resets button { min-height: 32px; font-size: 11px; } #resets #help-reset { flex: 1 0 100%; }
   #pad { width: 142px; } #pad-main { width: 142px; } #pad-main button { font-size: 11px; }
   #pad-extra { display: grid; grid-template-columns: 1fr 1fr; padding: 0 6px; } #pad-extra button { min-height: 32px; font-size: 11px; }
   #keyboard { grid-row: 1 / -1; background: #22252b90; z-index: 4; } #keyboard .key { height: 31px; opacity: .88; } .kbd-row { margin-bottom: 3px; } .kbd-bar { max-width: 460px; margin: auto; } .kbd-bar button { min-height: 28px; }
@@ -132,11 +135,11 @@ body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pa
 }
 /* A computer or a tablet */
 @media (min-width: 760px) and (min-height: 601px) {
-  #app { grid-template: "screen screen" minmax(0, 1fr) "tl tr" auto "extra extra" auto "pad main" auto "switch switch" auto / 1fr 1fr; justify-items: center; }
+  #app { grid-template: "screen screen" minmax(0, 1fr) "tl tr" auto "extra extra" auto "pad main" auto "switch switch" auto "resets resets" auto / 1fr 1fr; justify-items: center; }
   #keyboard { grid-row: 3 / 5; } #switch { padding-top: 8px; }
   #screen { width: 100%; height: 100%; } #canvas { width: 100%; height: 100%; max-height: none; }
   .tools { width: 100%; max-width: 420px; } #tools-left { justify-self: end; } #tools-right { justify-self: start; }
-  #switch { width: 100%; max-width: 560px; }
+  #switch, #resets { width: 100%; max-width: 560px; }
   #pad-extra { width: 100%; max-width: 560px; padding-bottom: 6px; } #pad, #pad-main { width: 190px; margin: 8px; }
   #sheet { grid-row: 1 / -1; justify-self: end; width: min(460px, 60%); height: 100%; border-left: 1px solid var(--line); }
 }
