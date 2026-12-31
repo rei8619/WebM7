@@ -6,7 +6,7 @@
 //   サブパス公開でも独自ドメインのルート公開でも同じく動く。
 //   オフライン起動に必要な資源をキャッシュし、取得できないときはキャッシュで応答する。
 // =============================================================================
-const CACHE = 'webm7-20270101050000';
+const CACHE = 'webm7-20270101060000';
 
 // 同じオリジンに複数の WebM7 が置かれても衝突しないよう、配置先ごとにキャッシュを管理する。
 const CACHE_PREFIX = 'webm7-';
@@ -28,7 +28,7 @@ const SHELL = [
   './core/scheduler.js',
   './core/state.js',
   './core/rewind.js',
-  './core/touchpad.js',
+  './core/pads.js',
   './core/fdc.js',
   './core/hfe.js',
   './core/cmt.js',

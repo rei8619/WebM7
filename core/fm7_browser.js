@@ -77,6 +77,11 @@ export class FM7Browser extends FM7 {
 
         // Joystick lines of the on-screen pad (active low), added to connector 1
         this.touchPadLines = 0xFF;
+        // The same for the external controller whose buttons the user assigned
+        // (mappedPad: its Gamepad index, see core/pads.js). It acts on the
+        // connector it is assigned to, or on connector 1.
+        this.extPadLines  = 0xFF;
+        this.mappedPad    = null;
 
         this._wireBrowserKeyboard();
         this._wireGamepad();
@@ -387,11 +392,15 @@ export class FM7Browser extends FM7 {
     /** Poll the Gamepad API into the joystick on each connector. */
     _readPads() {
         const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const mapped = this.mappedPad;
+        const mappedPort = mapped !== null && this.joystickHostIndex[1] === mapped
+            && this.joystickHostIndex[0] !== mapped ? 1 : 0;
         for (let fmPort = 0; fmPort < 2; fmPort++) {
             const idx = this.joystickHostIndex[fmPort];
-            const gp = idx == null ? null : gamepads[idx];
+            const gp = idx == null || idx === mapped ? null : gamepads[idx];
             let lines = (gp && gp.connected) ? this._readGamepadState(gp) : 0xFF;
             if (fmPort === 0) lines &= this.touchPadLines;
+            if (fmPort === mappedPort) lines &= this.extPadLines;
             this.setJoystickState(fmPort, lines);
         }
     }

@@ -4268,9 +4268,11 @@ body {
 #touchPad .tp-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
 #tpB { transform: translateY(18px); }
 #tpA { transform: translateY(-18px); }
-.tp-settings { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; font-size: 12px; color: var(--ui-muted); }
-.tp-settings select { font-size: 16px; max-width: 150px; min-height: 36px; }
-@media (min-width: 1024px) and (not (any-pointer: coarse)) { #touchPad { display: none; } }
+.tp-small { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+#touchPad .tp-key { min-height: 44px; padding: 2px; font-size: 12px; font-weight: 700; line-height: 1.2; touch-action: none;
+          color: var(--ui-text); background: var(--ui-panel2); border: 1px solid var(--ui-border); border-radius: 8px; }
+#touchPad .tp-key.active { color: var(--ui-accent-text); background: var(--ui-accent); }
+@media (min-width: 1024px) and (not (any-pointer: coarse)) { #touchPad, .pad-touch { display: none; } }
 
 /* ステートセーブの一覧 */
 .state-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ui-border); }
@@ -4278,9 +4280,16 @@ body {
 .state-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
 .state-actions { display: flex; gap: 6px; flex: none; }
 .state-actions button { min-width: 48px; min-height: 40px; }
-#stateModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
+/* コントローラーの設定 */
+.pad-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--ui-border); font-size: 14px; }
+.pad-row.hit { color: var(--ui-accent-text); background: var(--ui-accent); }
+.pad-row select { font-size: 16px; width: 220px; max-width: 60%; min-height: 40px; }
+.pad-reset { min-height: 44px; margin: 10px 0; padding: 4px 16px; }
+#padModal .modal-content { max-width: 560px; }
+
+#stateModal, #padModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
 @media (max-width: 600px) {
-    #stateModal .modal-content { padding: 16px 12px; width: 96vw; }
+    #stateModal .modal-content, #padModal .modal-content { padding: 16px 12px; width: 96vw; }
     .state-row { gap: 8px; }
     .state-thumb { width: 56px; height: 35px; }
     .state-text { font-size: 0.72rem; }

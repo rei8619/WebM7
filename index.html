@@ -62,6 +62,7 @@
         <div class="quick-row">
             <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">&#128190; セーブ</button>
             <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります">&#9194; 巻き戻し</button>
+            <button type="button" class="quick-btn" id="padSetBtn" title="コントローラーと画面のゲームパッドのボタンに、キーや機能を割り当てる">&#127918; 設定</button>
         </div>
         <div class="screen-container" id="screenContainer" data-rotation="0">
             <div class="rewind-note" id="rewindNote" role="status" hidden></div>
@@ -419,8 +420,14 @@
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
         <div id="softKbd" hidden></div>
-        <!-- ゲームパッド: タッチ端末用。十字キーと 2 つのボタンに、キーかジョイスティックを割り当てる -->
+        <!-- ゲームパッド: タッチ端末用。割り当ては「コントローラーの設定」で変える -->
         <div id="touchPad" hidden>
+            <div class="tp-small">
+                <button type="button" class="tp-key" id="tpS1"></button>
+                <button type="button" class="tp-key" id="tpS2"></button>
+                <button type="button" class="tp-key" id="tpS3"></button>
+                <button type="button" class="tp-key" id="tpS4"></button>
+            </div>
             <div class="tp-main">
                 <div class="tp-dpad" id="tpDpad" role="group" aria-label="十字キー">
                     <span class="tp-arrow tp-up">&#9650;</span><span class="tp-arrow tp-down">&#9660;</span>
@@ -430,11 +437,6 @@
                     <button type="button" class="tp-btn" id="tpB">B</button>
                     <button type="button" class="tp-btn" id="tpA">A</button>
                 </div>
-            </div>
-            <div class="tp-settings">
-                <label>方向 <select id="tpDirections"></select></label>
-                <label>A <select id="tpKeyA"></select></label>
-                <label>B <select id="tpKeyB"></select></label>
             </div>
         </div>
     </div>
@@ -1313,6 +1315,21 @@
     </div>
 </div>
 
+<!-- Pad Settings Modal -->
+<div class="modal-overlay" id="padModal" role="dialog" aria-modal="true" aria-labelledby="padTitle">
+    <div class="modal-content">
+        <button class="modal-close" id="padClose" aria-label="閉じる">&times;</button>
+        <h1 id="padTitle">コントローラーの設定</h1>
+        <p id="padStatus" role="status"></p>
+        <div id="padRows"></div>
+        <section class="pad-touch">
+            <h2>画面のゲームパッド</h2>
+            <div id="touchRows"></div>
+        </section>
+        <p class="md-fine">変えた内容はすぐに保存されます。ジョイスティックは、FM-7 / FM-77 では Options の FM Sound Card を有効にすると使えます。</p>
+    </div>
+</div>
+
 <!-- Changelog Modal -->
 <div class="modal-overlay" id="changelogModal">
     <div class="modal-content">
@@ -1411,7 +1428,8 @@ SOFTWARE.</pre>
 import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACHINE_FM77AV40, MACHINE_FM77AV40EX } from './core/fm7.js';
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
-import { TouchPad, holdButton, PAD_DIRECTIONS, PAD_KEYS, PAD_DEFAULTS } from './core/touchpad.js';
+import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
+         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './core/pads.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import {
     GRAPH_MODE_CODES,
@@ -1903,11 +1921,12 @@ canvas.addEventListener('contextmenu', (e) => {
 
 // Emulation speed: always starts at x1. The measured speed is shown only when
 // the device cannot reach the selected one.
+let selectSpeed;
 {
     const speedBtns = [...document.querySelectorAll('#speedToggle .speed-btn')];
     const speedInfo = document.getElementById('speedInfo');
     const mobileSpeedBtn = document.getElementById('mobileSpeedBtn');
-    const selectSpeed = (speed) => {
+    selectSpeed = (speed) => {
         fm7.setSpeed(speed);
         for (const b of speedBtns) {
             const on = Number(b.dataset.speed) === speed;
@@ -4850,6 +4869,7 @@ pauseBtn.addEventListener('click', () => {
 // ステートセーブ（保存枠）と、続きからの再開（自動保存）
 // =========================================================================
 const STATE_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'];
+const STATE_QUICK = 'quick';
 const STATE_AUTO = 'auto';
 const STATE_AUTO_INTERVAL_MS = 20000;   // 画面を離れたときの保存が間に合わない場合に備えた、動作中の控え
 const stateModal  = document.getElementById('stateModal');
@@ -4926,7 +4946,9 @@ async function loadStateEntry(key) {
             alert('この保存データは別の版で作られたため、読み込めません。');
             return false;
         }
-        if ((_diskModified[0] || _diskModified[1]) &&
+        // クイックロードは、同じディスクのままなら尋ねない（押すたびに止まらないように）
+        const sameDisks = [0, 1].every((d) => (entry.drives[d].name || '') === (_diskName[d] || ''));
+        if ((_diskModified[0] || _diskModified[1]) && !(key === STATE_QUICK && sameDisks) &&
             !confirm('いま入っているディスクに、保存していない変更があります。\n読み込むと、この変更は失われます。読み込みますか？')) return false;
 
         const wasRunning = emuState !== 'stopped';
@@ -4989,7 +5011,7 @@ setInterval(() => { if (emuState === 'running' && !document.hidden) autoSaveStat
 
 async function renderStateList() {
     const rows = [];
-    for (const key of [STATE_AUTO, ...STATE_SLOTS]) {
+    for (const key of [STATE_AUTO, STATE_QUICK, ...STATE_SLOTS]) {
         const entry = await dbGet(STORE_STATES, key);
         const auto = key === STATE_AUTO;
         const row = document.createElement('div');
@@ -5000,7 +5022,7 @@ async function renderStateList() {
         const text = document.createElement('div');
         text.className = 'state-text';
         const title = document.createElement('strong');
-        title.textContent = auto ? '自動保存' : `枠 ${STATE_SLOTS.indexOf(key) + 1}`;
+        title.textContent = auto ? '自動保存' : key === STATE_QUICK ? 'クイックセーブ' : `枠 ${STATE_SLOTS.indexOf(key) + 1}`;
         const note = document.createElement('span');
         const machine = entry && [...machineTypeSelect.options].find((o) => o.value === entry.model);
         note.textContent = entry
@@ -5095,52 +5117,192 @@ powerToggle.addEventListener('change', () => {
 // =========================================================================
 // 巻き戻しボタンとゲームパッド
 // =========================================================================
+
+// 画面に重ねる短い知らせ
+const say = (() => {
+    const note = document.getElementById('rewindNote');
+    let timer = 0;
+    return (text, ms = 0) => {
+        clearTimeout(timer);
+        if (text !== null) { note.textContent = text; note.hidden = false; }
+        if (ms) timer = setTimeout(() => { note.hidden = true; }, ms);
+    };
+})();
+// 戻した秒数を示す。離したあとも少しの間残す
+fm7.onRewind = (seconds, oldest) => {
+    if (seconds === null) say(null, 1000);
+    else say(`⏪ ${seconds.toFixed(1)}秒 戻しました${oldest ? '（これより前はありません）' : ''}`);
+};
+
+// ボタンとコントローラーのどれかが押している間、巻き戻す
+const rewindHolders = new Set();
+function holdRewind(source, on) {
+    if (on && emuState !== 'running') {
+        say(emuState === 'paused' ? '一時停止を解除すると巻き戻せます' : '電源を入れると使えます', 2000);
+        return;
+    }
+    if (on) rewindHolders.add(source); else rewindHolders.delete(source);
+    const active = rewindHolders.size > 0;
+    document.getElementById('rewindBtn').classList.toggle('active', active);
+    fm7.setRewinding(active);
+}
 {
     const btn = document.getElementById('rewindBtn');
-    const note = document.getElementById('rewindNote');
-    let hideTimer = 0;
-    const say = (text) => { clearTimeout(hideTimer); note.textContent = text; note.hidden = false; };
-    // 戻した秒数を画面に重ねて示す。離したあとも少しの間残す
-    fm7.onRewind = (seconds, oldest) => {
-        if (seconds === null) hideTimer = setTimeout(() => { note.hidden = true; }, 1000);
-        else say(`⏪ ${seconds.toFixed(1)}秒 戻しました${oldest ? '（これより前はありません）' : ''}`);
-    };
-    const set = (on) => { btn.classList.toggle('active', on); fm7.setRewinding(on); };
-    holdButton(btn, () => {
-        if (emuState === 'running') { set(true); return; }
-        say(emuState === 'paused' ? '一時停止を解除すると巻き戻せます' : '電源を入れると使えます');
-        hideTimer = setTimeout(() => { note.hidden = true; }, 2000);
-    }, () => set(false));
+    holdButton(btn, () => holdRewind(btn, true), () => holdRewind(btn, false));
 }
+
+async function quickSave() {
+    if (emuState === 'stopped') { say('電源を入れると保存できます', 2000); return; }
+    if (stateBusy) return;
+    try {
+        await statePut(STATE_QUICK, buildStateEntry());
+        say('クイックセーブしました', 1500);
+    } catch (err) {
+        console.error('Quick save failed:', err);
+        say(err && err.name === 'QuotaExceededError' ? '空き容量が足りず、保存できませんでした' : '保存できませんでした', 3000);
+    }
+}
+async function quickLoad() {
+    if (stateBusy) return;
+    if (!await dbGet(STORE_STATES, STATE_QUICK)) { say('クイックセーブはまだありません', 2000); return; }
+    if (await loadStateEntry(STATE_QUICK)) say('クイックセーブから再開しました', 1500);
+}
+
+// コントローラーと画面のゲームパッドに割り当てられる機能
+let speedBeforeFast = null;
+function padCommand(name, on, source) {
+    if (name === 'rewind') { holdRewind(source, on); return; }
+    if (name === 'break') { if (on) fm7.pressBreak(); else fm7.releaseBreak(); return; }
+    if (name === 'fast') {
+        if (on && speedBeforeFast === null) { speedBeforeFast = fm7.speed; selectSpeed(4); }
+        else if (!on && speedBeforeFast !== null) { selectSpeed(speedBeforeFast); speedBeforeFast = null; }
+        return;
+    }
+    if (!on) return;
+    if (name === 'quicksave') quickSave();
+    else if (name === 'quickload') quickLoad().catch(console.error);
+    else if (name === 'speed') { document.getElementById('mobileSpeedBtn').click(); say(`動作速度 ${fm7.speed}倍`, 1500); }
+    else if (name === 'pause') pauseBtn.click();
+    else if (name === 'states') {
+        if (stateModal.classList.contains('open')) closeStateModal();
+        else openStateModal().catch(console.error);
+    }
+}
+
+const touchOutput = new PadOutput(fm7, (lines) => { fm7.touchPadLines = lines; }, padCommand);
+const extOutput = new PadOutput(fm7, (lines) => { fm7.extPadLines = lines; }, padCommand);
+const controller = new Controller(fm7, extOutput);
+window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.releaseAll(); });
+
+// 設定画面: ボタンごとに割り当てを選ぶ
+{
+    const modal = document.getElementById('padModal');
+    const statusEl = document.getElementById('padStatus');
+    const smallBtns = { s1: 'tpS1', s2: 'tpS2', s3: 'tpS3', s4: 'tpS4' };
+
+    // 前の版の画面のゲームパッドの設定 { directions, a, b } を引き継ぐ
+    const upgrade = (s) => {
+        if (s.buttons) return s;
+        const stick = s.directions === 'joystick';
+        return { directions: s.directions, buttons: {
+            ...TOUCH_DEFAULTS.buttons, a: stick ? 'joy:1' : `key:${s.a}`, b: stick ? 'joy:2' : `key:${s.b}`,
+        } };
+    };
+
+    const section = (box, output, buttons, defaults, key, onApply) => {
+        const rows = new Map();
+        const selects = new Map();
+        const addRow = (id, label, sel) => {
+            const row = document.createElement('label');
+            row.className = 'pad-row';
+            const text = document.createElement('span');
+            text.textContent = label;
+            row.append(text, sel);
+            rows.set(id, row);
+            selects.set(id, sel);
+            box.append(row);
+        };
+        const dirs = document.createElement('select');
+        dirs.append(...PAD_DIRECTIONS.map(([v, t]) => new Option(t, v)));
+        addRow('directions', '方向', dirs);
+        for (const [id, label] of buttons) {
+            const sel = document.createElement('select');
+            for (const [title, items] of PAD_ACTIONS) {
+                const group = document.createElement('optgroup');
+                group.label = title;
+                group.append(...items.map(([v, t]) => new Option(t, v)));
+                sel.append(group);
+            }
+            addRow(String(id), label, sel);
+        }
+        const apply = (s) => {
+            const settings = { directions: s.directions, buttons: { ...defaults.buttons, ...s.buttons } };
+            output.configure(settings);
+            for (const [id, sel] of selects) sel.value = id === 'directions' ? settings.directions : settings.buttons[id];
+            if (onApply) onApply(settings);
+        };
+        box.addEventListener('change', () => {
+            const s = { directions: dirs.value, buttons: {} };
+            for (const [id, sel] of selects) if (id !== 'directions') s.buttons[id] = sel.value;
+            apply(s);
+            saveSetting(key, s);
+        });
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'pad-reset';
+        reset.textContent = '最初の割り当てに戻す';
+        reset.addEventListener('click', () => { apply(defaults); saveSetting(key, defaults); });
+        box.append(reset);
+        apply(defaults);
+        loadSetting(key).then((s) => { if (s) apply(upgrade(s)); });
+        return rows;
+    };
+
+    const rows = section(document.getElementById('padRows'), extOutput, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, 'controllerPad');
+    section(document.getElementById('touchRows'), touchOutput, TOUCH_BUTTONS, TOUCH_DEFAULTS, 'touchPad', (s) => {
+        for (const id in smallBtns) {
+            const el = document.getElementById(smallBtns[id]);
+            el.textContent = actionLabel(s.buttons[id]).replace(/（.*/, '');
+            el.style.visibility = s.buttons[id] ? '' : 'hidden';
+        }
+    });
+
+    const showStatus = () => {
+        statusEl.textContent = controller.name
+            ? `接続中: ${controller.name}。ボタンを押すと、その欄が光ります。`
+            : 'コントローラーは見つかっていません。Bluetooth でつないでから、どれかのボタンを押してください。';
+    };
+    controller.onChange = () => {
+        showStatus();
+        if (controller.name) say('🎮 コントローラーを認識しました', 2000);
+    };
+    const close = () => { modal.classList.remove('open'); controller.capture = null; };
+    document.getElementById('padSetBtn').addEventListener('click', () => {
+        showStatus();
+        touchOutput.releaseAll();
+        controller.capture = (i) => {
+            for (const [id, row] of rows) row.classList.toggle('hit', id === String(i));
+            rows.get(String(i)).scrollIntoView({ block: 'nearest' });
+        };
+        modal.classList.add('open');
+    });
+    document.getElementById('padClose').addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+}
+
+// 画面のゲームパッド
 {
     const panel = document.getElementById('touchPad');
     const padBtn = document.getElementById('mobilePadBtn');
     const kbdBtn = document.getElementById('mobileKbdBtn');
-    const pad = new TouchPad(fm7, {
-        pad: document.getElementById('tpDpad'), a: document.getElementById('tpA'), b: document.getElementById('tpB'),
+    const el = (id) => document.getElementById(id);
+    wireTouchPad(touchOutput, el('tpDpad'), {
+        a: el('tpA'), b: el('tpB'), s1: el('tpS1'), s2: el('tpS2'), s3: el('tpS3'), s4: el('tpS4'),
     });
-    const selects = {
-        directions: document.getElementById('tpDirections'), a: document.getElementById('tpKeyA'), b: document.getElementById('tpKeyB'),
-    };
-    const fill = (sel, items) => sel.replaceChildren(...items.map(([value, text]) => new Option(text, value)));
-    fill(selects.directions, PAD_DIRECTIONS);
-    fill(selects.a, PAD_KEYS);
-    fill(selects.b, PAD_KEYS);
-    const apply = (settings) => {
-        pad.configure(settings);
-        for (const k in selects) selects[k].value = pad.settings[k];
-        // ジョイスティックのボタンは固定
-        selects.a.disabled = selects.b.disabled = pad.settings.directions === 'joystick';
-    };
-    apply(PAD_DEFAULTS);
-    loadSetting('touchPad').then((s) => { if (s) apply(s); });
-    for (const k in selects) {
-        selects[k].addEventListener('change', () => { apply({ [k]: selects[k].value }); saveSetting('touchPad', pad.settings); });
-    }
     const show = (on) => {
         panel.hidden = !on;
         padBtn.classList.toggle('active', on);
-        if (!on) pad.releaseAll();
+        if (!on) touchOutput.releaseAll();
         localStorage.setItem('webm7.ui.pad', on ? '1' : '0');
     };
     // キーボードとは、場所を取り合うので片方だけを出す
@@ -5153,7 +5315,6 @@ powerToggle.addEventListener('change', () => {
         if (!document.getElementById('softKbd').hidden && !panel.hidden) show(false);
     });
     if (localStorage.getItem('webm7.ui.pad') === '1') show(true);
-    window.addEventListener('blur', () => pad.releaseAll());
 }
 
 // Disk eject
