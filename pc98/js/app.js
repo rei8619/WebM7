@@ -594,8 +594,9 @@ function command(name, on, source) {
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
     else if (name === 'pause') setPaused(!paused);
-    else if (name === 'speed') {
-        settings.speed = SPEEDS[(SPEEDS.indexOf(settings.speed) + 1) % SPEEDS.length];
+    else if (name.startsWith('speed')) {
+        const at = SPEEDS.indexOf(settings.speed), end = SPEEDS.length - 1;
+        settings.speed = { speed: SPEEDS[(at + 1) % SPEEDS.length], speedup: SPEEDS[Math.min(at + 1, end)], speeddown: SPEEDS[Math.max(at - 1, 0)], speednormal: 1 }[name];
         saveSettings(); fillSettings(); banner(); toast(`速度 ${settings.speed}倍`);
     }
 }

@@ -31,7 +31,7 @@ const pfs = Array.from({ length: 10 }, (_, i) => [`key:F${i + 1}`, `F${i + 1}`])
 export const PAD_ACTIONS = [
     ['機能', [
         ['cmd:rewind', '巻き戻し（押す間）'], ['cmd:quicksave', 'クイックセーブ'], ['cmd:quickload', 'クイックロード'],
-        ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speed', '速度を切り替え'], ['cmd:pause', '一時停止'],
+        ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speednormal', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'], ['cmd:pause', '一時停止'],
         ['cmd:disks', 'ディスクを開く'], ['cmd:keyboard', 'キーボードを開く・閉じる'],
     ]],
     ['ゲーム操作', [
