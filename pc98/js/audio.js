@@ -10,6 +10,10 @@ export class Sound {
         this.node = null;
         this.level = 0;             // samples waiting in the worklet
         this.dry = 0;               // how often it had none
+        this.breaks = 0;            // the same, while a game ran
+        this.idle = true;           // the page sends nothing now, and knows it
+        this.extra = 0;             // more samples ahead than the target, after a break
+        this._grown = 0;
         this.at = 0;                // number of the next sample
         this.midi = new MidiState();
         this.worker = null;
@@ -81,14 +85,32 @@ export class Sound {
     }
     async _setUp() {
         const { context } = this;
-        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=3', this._base));
+        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=4', this._base));
         if (context !== this.context) return;
         this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
-        this.node.port.onmessage = ({ data }) => { [this.level, this.dry] = data; this._reports++; };
+        this.dry = 0;
+        this.node.port.onmessage = ({ data }) => this._report(data);
         this.node.connect(context.destination);
         this.setVolumes(...this.volumes);
         this.setQuality(this.target, this.tone);
         if (this._waiting) { this.node.port.postMessage({ port: this._waiting }, [this._waiting]); this._waiting = null; }
+    }
+    _report([level, dry]) {
+        this.level = level;
+        this._reports++;
+        // Where the sound broke, keep more ahead for a while; go back in small steps.
+        const now = performance.now();
+        if (dry !== this.dry) {
+            this.dry = dry;
+            if (this.idle) return;
+            this.breaks++;
+            if (now - this._grown > 300) this._extend(Math.min(2600, this.extra + 900));
+            this._grown = now;
+        } else if (this.extra && now - this._grown > 60000) { this._extend(Math.max(0, this.extra - 450)); this._grown = now - 50000; }
+    }
+    _extend(extra) {
+        this.extra = extra;
+        if (this.node) this.node.port.postMessage({ target: this.target + extra });
     }
     get running() { return !!this.context && this.context.state === 'running' && !!this.node; }
     pause() { this._still = 0; if (this.context && this.context.state === 'running') this.context.suspend(); }
@@ -100,7 +122,7 @@ export class Sound {
     setQuality(target, tone) {
         this.target = target;
         this.tone = tone;
-        if (this.node) this.node.port.postMessage({ target, tone });
+        if (this.node) this.node.port.postMessage({ target: target + this.extra, tone });
     }
     setModuleOptions(options) {
         const again = options.analog !== this.moduleOptions.analog;       // that one starts the module anew
@@ -112,7 +134,7 @@ export class Sound {
     /** How much faster to run to keep the sound going: about -0.02 .. 0.05. */
     get correction() {
         if (!this.running) return 0;
-        const e = (this.target - this.level) / this.target;
+        const want = this.target + this.extra, e = (want - this.level) / want;
         return Math.max(-0.03, Math.min(0.08, e * 0.05));
     }
 

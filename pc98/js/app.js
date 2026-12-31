@@ -351,7 +351,7 @@ let silent = false;             // the phone plays nothing of this page
 /** Of the last 10 to 20 seconds: does this device keep up? made / asked, and how often the sound broke. */
 let pace = null, paceBefore = null;
 function keepPace(asked, made, work) {
-    if (!pace || pace.asked > 10) { paceBefore = pace; pace = { asked: 0, made: 0, work: 0, dry: sound.dry }; }
+    if (!pace || pace.asked > 10) { paceBefore = pace; pace = { asked: 0, made: 0, work: 0, dry: sound.breaks }; }
     pace.asked += asked;
     pace.made += made;
     pace.work = Math.max(pace.work, work);
@@ -360,7 +360,7 @@ function paceText() {
     if (!pace) return '';
     const p = paceBefore || pace, asked = pace.asked + (paceBefore ? p.asked : 0), made = pace.made + (paceBefore ? p.made : 0);
     if (asked < 2) return '';
-    return `速さ${Math.round(made / asked * 100)}%・音切れ${Math.max(0, sound.dry - p.dry)}回・処理は最大${Math.round(Math.max(p.work, pace.work))}ms`;
+    return `速さ${Math.round(made / asked * 100)}%・音切れ${Math.max(0, sound.breaks - p.dry)}回・処理は最大${Math.round(Math.max(p.work, pace.work))}ms`;
 }
 function loop(now) {
     if (!running || !machine) { running = false; return; }
@@ -368,6 +368,7 @@ function loop(now) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     if (silent === sound.watch(dt)) { silent = !silent; banner(); }
+    sound.idle = !!(rewindBy.size || paused || busy || asking);
     if (rewindBy.size) { stepBack(now); return; }
     if (paused || busy || asking) return;
     try {

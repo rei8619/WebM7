@@ -30,6 +30,7 @@ class Player extends AudioWorkletProcessor {
         else if (d.gain) this.gain = d.gain;
         else if (d.target) {
             this.target = d.target;
+            if (!d.tone) return;
             this.soft = d.tone.cut ? 1 - Math.exp(-2 * Math.PI * d.tone.cut / sampleRate) : 0;
             this.width = d.tone.width ?? 1;
         }

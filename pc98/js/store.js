@@ -36,8 +36,25 @@ export async function write(list) {
 }
 export const pageRange = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
 
+let packer = null, packId = 0;
+const packs = new Map();
+/** The bytes are given away: do not use them afterwards. */
 export async function pack(bytes) {
     if (!('CompressionStream' in self)) return { bytes };
+    if (packer === null) packer = new Promise((resolve) => {
+        const w = new Worker(new URL('pack-worker.js', import.meta.url), { type: 'module' });
+        const none = () => { packer = Promise.resolve(false); resolve(false); for (const [, no] of packs.values()) no(new Error('pack')); packs.clear(); };
+        const late = setTimeout(none, 5000);
+        w.onerror = none;
+        w.onmessage = ({ data }) => {
+            if (data === 'ready') { clearTimeout(late); resolve(w); return; }
+            const p = packs.get(data.id);
+            packs.delete(data.id);
+            if (p) { if (data.gzip) p[0]({ gzip: data.gzip }); else p[1](new Error(data.error)); }
+        };
+    });
+    const w = await packer;
+    if (w && bytes.byteLength === bytes.buffer.byteLength) return new Promise((yes, no) => { const id = ++packId; packs.set(id, [yes, no]); w.postMessage({ id, bytes }, [bytes.buffer]); });
     const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
     return { gzip: new Uint8Array(await new Response(s).arrayBuffer()) };
 }
