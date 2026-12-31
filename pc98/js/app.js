@@ -383,6 +383,16 @@ function paceText() {
     if (asked < 2) return '';
     return `速さ${Math.round(made / asked * 100)}%・音切れ${Math.max(0, sound.breaks - p.dry)}回・処理は最大${Math.round(Math.max(p.work, pace.work))}ms`;
 }
+/**
+ * The game stands until the player is ready: 'lost' = the controller went away, 'ready' = a state came back.
+ * Any button, key or touch for the game ends it.
+ */
+let standing = '';
+function stand(why) { if (running && !paused) { standing = why; pauseLooks(); } }
+function goOn() { if (standing) { standing = ''; pauseLooks(); } }
+/** The game waits while a menu is open. Not behind the page of the sound: that is set by ear. */
+const inMenu = () => !$('sheet').hidden && sheetPage !== 'midi';
+const stopped = () => !!(paused || standing || inMenu() || busy || asking);
 function loop(now) {
     if (!running || !machine) { running = false; return; }
     requestAnimationFrame(loop);
@@ -390,12 +400,12 @@ function loop(now) {
     last = now;
     if (silent === sound.watch(dt)) { silent = !silent; banner(); }
     if (sound.alive) waking = mute = false;
-    const held = sound.heard && !mute && !paused && !asking && !busy;
+    const held = sound.heard && !mute && !stopped();
     showWake(held && silent);
     if (held && (waking || !$('wake').hidden)) { sound.idle = true; return; }
-    sound.idle = !!(rewindBy.size || paused || busy || asking);
+    sound.idle = !!(rewindBy.size || stopped());
     if (rewindBy.size) { stepBack(now); return; }
-    if (paused || busy || asking) return;
+    if (stopped()) return;
     try {
         const speed = loading > 0 ? Math.max(LOAD_SPEED, speedNow()) : speedNow(), one = machine.frameSeconds;
         moveMouse(dt);
@@ -443,14 +453,20 @@ function showLamps() {
 }
 function setPaused(on) {
     paused = on;
+    standing = '';
+    pauseLooks();
+    if (on) keys.releaseAll();
+}
+function pauseButton() { if (standing) goOn(); else setPaused(!paused); }
+function pauseLooks() {
+    const on = !!(paused || standing);
     $('pause').textContent = $('pause-tap').textContent = on ? '再開' : '一時停止';
     $('pause-tap').setAttribute('aria-pressed', on);
     banner();
-    if (on) keys.releaseAll();
 }
 function banner() {
     const s = speedNow();
-    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : silent && mute ? '音なし（タップすると鳴ります）' : s !== 1 ? `▶ ${s}倍` : '';
+    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : running && inMenu() ? 'メニューを閉じると続きから動きます' : standing === 'lost' ? 'コントローラーが切れました（ボタンか画面で再開）' : standing ? 'ボタンか画面を押すと動きます' : silent && mute ? '音なし（タップすると鳴ります）' : s !== 1 ? `▶ ${s}倍` : '';
     $('banner').textContent = text;
     $('banner').hidden = !text;
 }
@@ -484,6 +500,7 @@ function holdRewind(source, on) {
             for (const d of machine.disks.values()) diskChanged(d);
             backState = null;
             sinceRewind = 0;
+            if (settings.standAfter) stand('ready');
         }
     }
     banner();
@@ -860,6 +877,7 @@ async function loadState(key, label) {
         toast(/^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`);
         setPaused(false);
         play();
+        if (settings.standAfter) stand('ready');
         closeSheet();
     } catch (e) { busyWith(''); if (played === undefined) played = game; failed('ロードできませんでした', e); }
 }
@@ -868,6 +886,7 @@ async function loadState(key, label) {
 
 const mouse = { x: 0, y: 0, buttons: 0, ends: [] };
 function mouseButton(n, on) {
+    if (on) goOn();
     mouse.buttons = on ? mouse.buttons | n : mouse.buttons & ~n;
     sendMouse(0, 0);
 }
@@ -1083,7 +1102,7 @@ function command(name, on, source) {
     else if (name === 'disks') toggleSheet('disks');
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
-    else if (name === 'pause') setPaused(!paused);
+    else if (name === 'pause') pauseButton();
     else if (name === 'cheat') switchCheats();
     else if (name === 'mouse') {
         setMode(settings.mousing ? beforeMouse ?? (matchMedia('(pointer: coarse)').matches ? 'pad' : '') : 'mouse');
@@ -1108,7 +1127,7 @@ function command(name, on, source) {
     }
 }
 let lines = [0xFF, 0xFF];
-const joystick = (n) => (v) => { lines[n] = v; if (machine) machine.joy(lines[0] & lines[1]); };
+const joystick = (n) => (v) => { if (~v & lines[n]) goOn(); lines[n] = v; if (machine) machine.joy(lines[0] & lines[1]); };
 const touchOut = new PadOutput(keys, joystick(0), command, mouseButton);
 const controllerOut = new PadOutput(keys, joystick(1), command, mouseButton);
 const controller = new Controller(controllerOut);
@@ -1290,9 +1309,11 @@ function openSheet(page) {
     for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== page;
     for (const t of document.querySelectorAll('[data-tab]')) t.toggleAttribute('aria-current', t.dataset.tab === page);
     $('sheet').scrollTop = 0;
+    if (inMenu()) keys.releaseAll();
+    banner();
     refresh();
 }
-function closeSheet() { shownGame = null; $('sheet').hidden = true; controller.capture = null; }
+function closeSheet() { shownGame = null; $('sheet').hidden = true; controller.capture = null; banner(); }
 function toggleSheet(page) { if (!$('sheet').hidden && sheetPage === page) closeSheet(); else openSheet(page); }
 function refresh() { if (!$('sheet').hidden && pages[sheetPage]) Promise.resolve(pages[sheetPage]()).catch((e) => failed('表示できませんでした', e)); }
 for (const t of document.querySelectorAll('[data-tab]')) t.onclick = () => openSheet(t.dataset.tab);
@@ -1455,6 +1476,7 @@ function fillSettings() {
     if (freeClock) $('clock').value = 'free';
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
+    $('stand-after').checked = !!settings.standAfter;
     $('quickload').checked = !!options.quickload;
     $('opening').value = String(options.opening ?? 'auto');
     $('real-bios').checked = options.realBios !== false;
@@ -1465,6 +1487,7 @@ function fillSettings() {
     fillSound();
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
+change('stand-after', (e) => { settings.standAfter = e.checked; });
 change('speed', (e) => { settings.speed = +e.value; }, banner);
 change('fast-speed', (e) => { settings.fast = +e.value; });
 const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings.midiVolume / 100) ** 1.5);
@@ -1547,7 +1570,22 @@ const assignTouch = () => assignments('touch-settings', 'touch', TOUCH_BUTTONS.m
 assignTouch();
 const controllerRows = () => assignments('controller-settings', 'controller', CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, controllerOut);
 controllerRows();
+{
+    const press = keys.press.bind(keys);
+    keys.press = (name) => { goOn(); press(name); };
+    // A touch on the picture only starts it: the game does not see it.
+    for (const type of ['pointerdown', 'touchstart']) $('screen').addEventListener(type, (e) => {
+        if (!standing || e.target.closest('button')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (type === 'pointerdown') setTimeout(goOn);
+    }, { capture: true, passive: false });
+    for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { controller.used = false; }, true);
+}
+let hadController = '';
 controller.onChange = () => {
+    if (hadController && !controller.name && controller.used) stand('lost');
+    hadController = controller.name;
     $('controller-name').textContent = controller.name ? `接続中：${controller.name.replace(/\(.*/, '')}。右スティックはいつもマウスを動かします。「マウス」モードでは左スティックでも動き、Aが左クリック、Bが右クリックになります。` : 'コントローラーをBluetoothでつなぎ、ボタンを1つ押すと使えます。右スティックはマウスを動かします。';
     if (controller.name && running) toast('コントローラーがつながりました');
 };
@@ -1664,7 +1702,7 @@ $('undo-load').onclick = async () => {
     undo = null;
     try { await putState(s); setPaused(false); play(); toast('ロードする前に戻りました'); closeSheet(); } catch (e) { failed('戻せませんでした', e); }
 };
-$('pause').onclick = () => setPaused(!paused);
+$('pause').onclick = () => pauseButton();
 $('show-keyboard').onclick = () => showKeyboard($('keyboard').hidden);
 const root = document.documentElement;
 if (!root.requestFullscreen) $('full').hidden = true;
@@ -1712,4 +1750,4 @@ findGame().then(async () => {
 }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
 wanted = new URLSearchParams(location.search).get('debug') || '';
-if (wanted) window.web98 = { command, cheats, get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };
+if (wanted) window.web98 = { controller, command, cheats, get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

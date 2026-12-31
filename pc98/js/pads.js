@@ -278,6 +278,7 @@ export class Controller {
         this.mousing = false;       // the mouse mode: the left stick moves the mouse too
         // While set, presses go there (for the settings) and not to the machine.
         this.capture = null;
+        this.used = false;          // the last one the player used was the controller
         this.blocked = null;        // a function: buttons go there and not to the game
         this.onChange = null;       // a controller came or went
         const wake = () => { if (!this._timer) this._timer = requestAnimationFrame(() => this._poll()); };
@@ -304,7 +305,7 @@ export class Controller {
         for (const [i] of CONTROLLER_BUTTONS) {
             const now = on(i);
             if (now === this._down.has(i)) continue;
-            if (now) this._down.add(i); else this._down.delete(i);
+            if (now) { this._down.add(i); this.used = true; } else this._down.delete(i);
             if (this.blocked) { if (now) this.blocked(); }
             else if (this.capture) { if (now) this.capture(i); }
             else this._output.setButton(i, now);
@@ -324,6 +325,7 @@ export class Controller {
         if (on(15)) bits |= RIGHT;
         if ((bits & 3) === 3) bits &= ~3;
         if ((bits & 12) === 12) bits &= ~12;
+        if (bits || this.stick[0] || this.stick[1]) this.used = true;
         this._output.setDirection(bits);
     }
 }
