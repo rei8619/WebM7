@@ -1,0 +1,259 @@
+diff --git a/compiler_base.h b/compiler_base.h
+index 31feb38..40367a9 100644
+--- a/compiler_base.h
++++ b/compiler_base.h
+@@ -39,6 +39,7 @@
+ #endif
+ #elif defined(__LIBRETRO__)
+ #include <libretro.h>
++#elif defined(W98)
+ #else
+ #error NP2 must be define target
+ #endif
+@@ -314,9 +315,9 @@ typedef bool BOOL;
+ #endif
+ 
+ #if !defined(NP2_WIN)
+-#ifndef WINAPI
+-#define WINAPI
+-#endif
++#ifndef WINAPI
++#define WINAPI
++#endif
+ 
+ #if !defined(_WINDOWS)
+ typedef uint8_t  BYTE;
+@@ -334,18 +335,18 @@ typedef union {
+ } LARGE_INTEGER;
+ #endif
+ 
+-#ifndef _T
+-#define _T(string) string
+-#endif
+-#ifndef _tcscpy
+-#define _tcscpy    OEMSTRCPY
+-#endif
+-#ifndef _tcsicmp
+-#define	_tcsicmp   milstr_cmp
+-#endif
+-#ifndef _tcsnicmp
+-#define	_tcsnicmp  strncasecmp
+-#endif
++#ifndef _T
++#define _T(string) string
++#endif
++#ifndef _tcscpy
++#define _tcscpy    OEMSTRCPY
++#endif
++#ifndef _tcsicmp
++#define	_tcsicmp   milstr_cmp
++#endif
++#ifndef _tcsnicmp
++#define	_tcsnicmp  strncasecmp
++#endif
+ 
+ #ifndef ZeroMemory
+ #define ZeroMemory(d, z)    memset((d), 0, (z))
+@@ -436,8 +437,8 @@ typedef int32_t FILELEN;
+ #endif
+ 
+ // RECT
+-#if !defined(_MSC_VER) && !defined(_WINDOWS)
+-typedef struct tagRECT {
++#if !defined(_MSC_VER) && !defined(_WINDOWS)
++typedef struct tagRECT {
+   long left;
+   long top;
+   long right;
+diff --git a/diskimage/fd/fdd_d88.c b/diskimage/fd/fdd_d88.c
+index ef58a2e..05f6d69 100755
+--- a/diskimage/fd/fdd_d88.c
++++ b/diskimage/fd/fdd_d88.c
+@@ -187,6 +187,18 @@ static BRESULT rpmcheck(D88SEC sec) {
+ 
+ // ----
+ 
++/* web98: write the cached track back to the image file */
++void fddd88_flushall(void) {
++
++	FDDFILE	fdd;
++
++	fdd = d88trk.fdd;
++	if ((fdd != NULL) && (d88trk.write)) {
++		d88trk_flushdata(&d88trk);
++		d88trk.fdd = fdd;
++	}
++}
++
+ static void drvflush(FDDFILE fdd) {
+ 
+ 	D88TRK	trk;
+diff --git a/fdd/sxsi.h b/fdd/sxsi.h
+index 2cb9ed0..4da2946 100755
+--- a/fdd/sxsi.h
++++ b/fdd/sxsi.h
+@@ -4,7 +4,7 @@
+ #if defined(SUPPORT_SCSI)
+ enum {
+ 	SASIHDD_MAX		= 4,
+-	SCSIHDD_MAX		= 8
++	SCSIHDD_MAX		= 4
+ };
+ #else
+ enum {
+diff --git a/io/iocore.h b/io/iocore.h
+index 58269b8..5666e0e 100755
+--- a/io/iocore.h
++++ b/io/iocore.h
+@@ -5,7 +5,7 @@
+ 
+ typedef void (*FNIORESET)(const NP2CFG *pConfig);
+ typedef void (*FNIOBIND)(void);
+-typedef void(IOOUTCALL *IOOUT)(UINT port, UINT val);
++typedef void(IOOUTCALL *IOOUT)(UINT port, REG8 val);
+ typedef UINT(IOINPCALL *IOINP)(UINT port);
+ 
+ #include "lsidef.h"
+diff --git a/io/printif.c b/io/printif.c
+index 1cef6ad..9d7a8d2 100755
+--- a/io/printif.c
++++ b/io/printif.c
+@@ -168,7 +168,7 @@ static void IOOUTCALL prt_o142(UINT port, REG8 dat) {
+     COMMNG prt;
+     prt = cm_prt;
+     if (prt != NULL) {
+-      prt->msg(prt, COMMSG_REOPEN, NULL);
++      prt->msg(prt, COMMSG_REOPEN, 0);
+     }
+   }
+ 
+@@ -353,6 +353,6 @@ void printif_finalize(void) {
+ void printif_finishjob(void) {
+ 
+   if (cm_prt) {
+-    cm_prt->msg(cm_prt, COMMSG_REOPEN, NULL);
++    cm_prt->msg(cm_prt, COMMSG_REOPEN, 0);
+   }
+ }
+diff --git a/pccore.c b/pccore.c
+index 4145861..37ba4b3 100644
+--- a/pccore.c
++++ b/pccore.c
+@@ -212,6 +212,7 @@ NP2CFG np2cfg = {
+     64,
+     64,
+     64,
++    128,
+ #endif /* SUPPORT_FMGEN */
+     1,
+     0x82,
+@@ -692,6 +693,7 @@ void pccore_setdefault(void) {
+       64,
+       64,
+       64,
++      128,
+ #endif
+       1,
+       0x82,
+@@ -1872,6 +1874,8 @@ static void pccore_asynccpu() {
+ }
+ #endif
+ 
++extern UINT32 w98_hold;
++
+ void pccore_exec(BOOL draw) {
+ 
+   // ここでローカル変数を使うとsetjmp周りの最適化で破壊される可能性があるので注意
+@@ -1975,6 +1979,10 @@ void pccore_exec(BOOL draw) {
+     {
+ #if !defined(SINGLESTEPONLY)
+       if (CPU_REMCLOCK > 0) {
++				if (w98_hold) {
++					/* web98: the CPU waits for a part of the time: clocks between two multiples */
++					CPU_REMCLOCK -= (SINT32)(((UINT64)(UINT32)CPU_REMCLOCK * w98_hold) >> 16);
++				}
+         if (!(CPU_TYPE & CPUTYPE_V30)) {
+           CPU_EXEC();
+         } else {
+diff --git a/sound/opl3.c b/sound/opl3.c
+index 9b7d2e6..3be00a8 100755
+--- a/sound/opl3.c
++++ b/sound/opl3.c
+@@ -94,6 +94,10 @@ void opl3_bind(POPL3 opl3)
+ 	nBaseClock = (cCaps & OPL3_HAS_OPL3) ? 3579545 : 3993600;
+ 
+ 	oplgen_reset(&opl3->oplgen, nBaseClock);
++	/* web98: the boards with an OPL3-L (118, SB16) play it with ymfm, so do not play it twice */
++#if defined(USE_MAME)
++	if (!(cCaps & OPL3_HAS_OPL3L))
++#endif
+ 	sound_streamregist(&opl3->oplgen, (SOUNDCB)oplgen_getpcm);
+ 
+ 	restore(opl3);
+diff --git a/sound/sound.c b/sound/sound.c
+index d8ce8f2..c1473ab 100755
+--- a/sound/sound.c
++++ b/sound/sound.c
+@@ -11,6 +11,7 @@
+ #include "sndcsec.h"
+ #include <sound/beep.h>
+ #include <soundmng.h>
++#include <common/parts.h>
+ #if defined(SUPPORT_WAVEREC)
+ #include <common/wavefile.h>
+ #endif	/* defined(SUPPORT_WAVEREC) */
+@@ -437,3 +438,32 @@ void sound_pcmunlock(const SINT32 *hdl) {
+ 		locks--;
+ 	}
+ }
++
++/* web98: take the samples made so far, without padding to a fixed length */
++UINT sound_take(SINT16 *dst)
++{
++	UINT count;
++
++	if (sndstream.buffer == NULL)
++	{
++		return 0;
++	}
++	count = (UINT)((sndstream.ptr - sndstream.buffer) / 2);
++	satuation_s16(dst, sndstream.buffer, count * 2 * sizeof(SINT16));
++	sndstream.ptr = sndstream.buffer;
++	sndstream.remain = sndstream.samples + sndstream.reserve;
++	return count;
++}
++
++/* web98: position of the CPU in the samples of this frame */
++UINT sound_pos(void)
++{
++	UINT32 length;
++
++	if (sndstream.buffer == NULL)
++	{
++		return 0;
++	}
++	length = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK - soundcfg.lastclock;
++	return (UINT)((sndstream.ptr - sndstream.buffer) / 2) + (UINT)((UINT64)length * soundcfg.hzbase / soundcfg.clockbase);
++}
+diff --git a/statsave.c b/statsave.c
+index 74362a4..75c5dbc 100755
+--- a/statsave.c
++++ b/statsave.c
+@@ -199,6 +199,7 @@ typedef struct {
+ #define NUM2PROC(a, b) num2proc(&(a), (b), sizeof(b) / sizeof(PROCTBL))
+ 
+ #include "statsave.tbl"
++#include "w98state.h"
+ 
+ extern COMMNG cm_mpu98;
+ #if defined(SUPPORT_SMPU98)
+@@ -898,6 +899,9 @@ static UINT GetSoundFlags(SOUNDID nSoundID) {
+   case SOUNDID_SPEAKBOARD:
+     return FLAG_OPNA1;
+ 
++  case SOUNDID_86_SPEAKBOARD: /* web98: was not saved */
++    return FLAG_OPNA1 | FLAG_OPNA2 | FLAG_PCM86;
++
+   case SOUNDID_SPARKBOARD:
+     return FLAG_OPNA1 | FLAG_OPNA2;
+ 

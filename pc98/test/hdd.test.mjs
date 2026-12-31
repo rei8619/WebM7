@@ -1,0 +1,35 @@
+// node test/hdd.test.mjs <np2|np21> <hard disk image that boots testdisk.asm>
+import fs from 'node:fs';
+import assert from 'node:assert';
+import { Machine, Rewind } from '../js/machine.js';
+const [, , core = 'np2', image] = process.argv;
+const root = new URL('..', import.meta.url);
+const factory = (await import(new URL(`wasm/${core}.js`, root))).default;
+const files = { 'font.bmp': new Uint8Array(fs.readFileSync(new URL('wasm/font.bmp', root))) };
+const make = () => Machine.create(factory, { files, config: { clk_mult: 4, ExMemory: 1 } });
+const bytes = () => new Uint8Array(fs.readFileSync(image));
+const run = (m, n) => { for (let i = 0; i < n; i++) m.frame(true); };
+const cells = (m) => { m.syncDisks(); const s = m._take(); return s; };
+const m = await make();
+m.addDisk('h', image, bytes()); m.setHdd(0, 'h'); m.reset();
+run(m, 500);
+const rw = new Rewind(m);
+rw.push(); const before = m.save();
+const press = (mm) => { mm.key(0x11, true); run(mm, 4); mm.key(0x11, false); run(mm, 60); mm.syncDisks(); };
+press(m);
+const d = m.disks.get('h');
+assert.equal(d.pages.size, 1, 'the write to the hard disk is seen');
+const after = m.save(), written = m.diskBytes('h');
+rw.push();
+m.load(before); assert.deepEqual(m.diskBytes('h'), bytes(), 'a state takes the disk back');
+m.load(after); assert.deepEqual(m.diskBytes('h'), written, 'and forward');
+rw.back(); assert.deepEqual(m.diskBytes('h'), written); rw.back(); assert.deepEqual(m.diskBytes('h'), bytes(), 'rewind takes the disk back');
+// in a new machine from the original file and the pages
+const m2 = await make();
+m2.addDisk('h', image, bytes(), after.disks[0].pages, after.disks[0].size);
+assert.deepEqual(m2.diskBytes('h'), written);
+m2.setHdd(0, 'h'); m2.reset(); run(m2, 500);
+m2.load(before); assert.deepEqual(m2.diskBytes('h'), bytes());
+press(m2); assert.equal(m2.disks.get('h').pages.size, 1);
+const pages = [...m2.disks.get('h').pages.keys()];
+console.log(core, 'hdd ok, page', pages);

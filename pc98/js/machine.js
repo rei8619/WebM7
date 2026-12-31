@@ -1,0 +1,351 @@
+// One PC-98 (Neko Project II in WebAssembly): frames, input, disks, states.
+// No use of the page here, so that the tests can run it.
+
+export const STATE_VERSION = 1;
+export const RATE = 44100;
+const PAGE = 4096;
+
+const same = (a, b) => {
+    if (a.length !== b.length) return false;
+    if (((a.byteOffset | b.byteOffset | a.length) & 3) === 0) {
+        const n = a.length >> 2;
+        const x = new Uint32Array(a.buffer, a.byteOffset, n), y = new Uint32Array(b.buffer, b.byteOffset, n);
+        for (let i = 0; i < n; i++) if (x[i] !== y[i]) return false;
+        return true;
+    }
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+};
+
+/**
+ * A disk image in the file system of the module. The whole image is there only
+ * once (a hard disk can be large): kept apart are the pages that were written,
+ * and what those pages were before.
+ */
+class Disk {
+    constructor(id, name, size, file) {
+        this.id = id;
+        this.name = name;
+        this.baseSize = this.size = size;
+        this.file = file;
+        this.pages = new Map();     // page number -> bytes; replaced, never changed
+        this.originals = new Map(); // page number -> bytes of the user's file
+        this.dirty = new Set();     // pages written since the last _syncDisk
+    }
+}
+
+export class Machine {
+    /**
+     * @param {Function} factory  the module of np2.js, np2kai.js or np21kai.js
+     * @param {{ config?: object, files?: Record<string, Uint8Array>, module?: object }} options
+     *   files: font.bmp, and ROMs by their names in small letters
+     */
+    static async create(factory, { config = {}, files = {}, module = {} } = {}) {
+        const m = new Machine();
+        const values = { fontfile: '/rom/font.bmp', biospath: '/rom/', SampleHz: RATE, ...config };
+        const mod = { ...module,
+            preRun: [() => {
+                const { FS } = mod;
+                FS.mkdir('/rom');
+                FS.mkdir('/d');
+                for (const name in files) FS.writeFile('/rom/' + name, files[name]);
+            }],
+            getConfig: (pName, type, pValue, size) => m._config(values, mod.UTF8ToString(pName), type, pValue, size),
+            onDiskChange: () => {},      // np2-wasm calls it; _touch() knows more
+        };
+        m.mod = mod;
+        const made = await factory(mod);
+        m.mod = made;
+        m.config = values;
+        m._heap();
+        return m;
+    }
+
+    constructor() {
+        this.disks = new Map();         // id -> Disk
+        this.slots = { fdd: [null, null], hdd: [null, null], cd: [null] };
+        this.held = new Set();          // key codes that are down
+        this.onDiskChange = null;       // (disk) after the machine wrote to it
+    }
+
+    _heap() {
+        const { mod } = this;
+        if (this._buffer === mod.HEAPU8.buffer) return;
+        this._buffer = mod.HEAPU8.buffer;
+    }
+
+    _config(values, name, type, at, size) {
+        const v = values[name];
+        if (v === undefined) return;
+        const { mod } = this;
+        // the types of s_settings in w98.c
+        if (type === 0) mod.stringToUTF8(v, at, size);
+        else if (type === 1) mod.HEAPU8.set(v, at);
+        else if (type === 2) mod.HEAPU8[at] = v;
+        else if (type === 3) mod.HEAPU16[at >> 1] = v;
+        else if (type === 4) mod.HEAPU32[at >> 2] = v;
+        else mod.HEAPU8[at] = v ? 1 : 0;
+    }
+
+    // ---- running
+
+    get frameSeconds() { return this.mod._w98_frame_seconds(); }
+    frame(draw) { this.mod._w98_frame(draw ? 1 : 0); }
+    /** Samples of the last frame, left and right in turn. Valid until the next frame. */
+    get pcm() {
+        const p = this.mod._w98_pcm() >> 1;
+        return this.mod.HEAP16.subarray(p, p + this.mod._w98_pcm_count() * 2);
+    }
+    /** MIDI bytes of the last frame: sample << 8 | byte. */
+    get midi() {
+        const p = this.mod._w98_midi() >> 2;
+        return this.mod.HEAPU32.slice(p, p + this.mod._w98_midi_count());
+    }
+    /** { width, height, data } when the picture changed since the last call. */
+    picture() {
+        const p = this.mod._w98_picture();
+        if (!p) return null;
+        const width = this.mod._w98_width(), height = this.mod._w98_height();
+        return { width, height, stride: 640, data: new Uint8ClampedArray(this.mod.HEAPU8.buffer, p, 640 * height * 4) };
+    }
+    reset() { this.held.clear(); this.mod._w98_reset(); }
+    poweredOff() { return !!this.mod._w98_poweroff(); }
+    lamps() { return this.mod._w98_lamps(); }
+
+    // ---- input
+
+    key(code, down) {
+        if (down) this.held.add(code); else this.held.delete(code);
+        this.mod._w98_key(code, down ? 1 : 0);
+    }
+    releaseKeys() { for (const code of [...this.held]) this.key(code, false); }
+    get locks() { return this.mod._w98_locks(); }
+    joy(lines) { this.mod._w98_joy(lines); }
+    mouse(dx, dy, buttons) { this.mod._w98_mouse(dx, dy, buttons); }
+
+    // ---- disks
+
+    /**
+     * Make an image known; `base` belongs to the machine after this.
+     * `pages` and `size`: what was written to it before.
+     */
+    addDisk(id, name, base, pages = null, size = base.length) {
+        const old = this.disks.get(id);
+        if (old) return old;
+        const ext = (/\.([a-z0-9]{1,4})$/i.exec(name) || [, 'xdf'])[1].toLowerCase();
+        const disk = new Disk(id, name, base.length, `/d/${id}.${ext}`);
+        const { FS } = this.mod;
+        FS.writeFile(disk.file, base, { canOwn: true });
+        const { node } = FS.lookupPath(disk.file);
+        const { write } = node.stream_ops;
+        node.stream_ops = { ...node.stream_ops, write: (stream, buffer, offset, length, position, canOwn) => {
+            this._touch(disk, position, length);
+            return write(stream, buffer, offset, length, position, canOwn);
+        } };
+        this.disks.set(id, disk);
+        if (pages) this._putPages(disk, pages, size);
+        return disk;
+    }
+    /** A CD-ROM: read only, made of one or more files; the first one is opened. */
+    addCd(id, name, parts) {
+        const old = this.disks.get(id);
+        if (old) return old;
+        const { FS } = this.mod;
+        FS.mkdir(`/d/${id}`);
+        const files = parts.map((p) => { FS.writeFile(`/d/${id}/${p.name}`, p.bytes, { canOwn: true }); return `/d/${id}/${p.name}`; });
+        const disk = new Disk(id, name, 0, files[0]);
+        disk.files = files;
+        this.disks.set(id, disk);
+        return disk;
+    }
+    /** Put a CD in the drive (np21kai only), or take it out. */
+    setCd(id) {
+        const old = this.slots.cd[0];
+        this.slots.cd[0] = id || null;
+        this.mod.ccall('w98_cd', null, ['string'], [id ? this.disks.get(id).file : null]);
+        this._forget(old);
+    }
+    _contents(disk) {
+        const { node } = this.mod.FS.lookupPath(disk.file);
+        return node.contents.subarray(0, node.usedBytes);
+    }
+    _page(now, p) {
+        const full = new Uint8Array(PAGE);
+        full.set(now.subarray(p * PAGE, (p + 1) * PAGE));
+        return full;
+    }
+    /** Keep what is in a page before it is written for the first time. */
+    _keep(disk, now, p) {
+        if (!disk.originals.has(p)) disk.originals.set(p, this._page(now, p));
+    }
+    _touch(disk, position, length) {
+        if (!length) return;
+        const now = this._contents(disk);
+        for (let p = Math.floor(position / PAGE); p * PAGE < position + length; p++) {
+            this._keep(disk, now, p);
+            disk.dirty.add(p);
+        }
+        if (this.onDiskChange) this.onDiskChange(disk);
+    }
+    _putPages(disk, pages, size) {
+        if (disk.files || (pages === disk.pages && size === disk.size)) return;
+        const { FS } = this.mod;
+        if (size !== disk.size) FS.truncate(disk.file, size);
+        const now = this._contents(disk);
+        for (const p of new Set([...disk.pages.keys(), ...pages.keys()])) {
+            if (pages.get(p) === disk.pages.get(p) || p * PAGE >= size) continue;
+            this._keep(disk, now, p);
+            const part = pages.get(p) || disk.originals.get(p);
+            now.set(part.subarray(0, Math.min(PAGE, size - p * PAGE)), p * PAGE);
+        }
+        disk.pages = pages;
+        disk.size = size;
+        disk.dirty.clear();
+    }
+    /** Bring `pages` of the disks up to date. */
+    syncDisks() {
+        this.mod._w98_flush();
+        for (const disk of this.disks.values()) if (disk.dirty.size) this._syncDisk(disk);
+    }
+    _syncDisk(disk) {
+        const now = this._contents(disk);
+        let pages = null;
+        for (const p of disk.dirty) {
+            const part = this._page(now, p);
+            if (same(part, disk.pages.get(p) || disk.originals.get(p))) continue;
+            pages = pages || new Map(disk.pages);
+            pages.set(p, part);
+        }
+        if (pages) disk.pages = pages;
+        disk.size = now.length;
+        disk.dirty.clear();
+    }
+    /** The whole image as it is now. */
+    diskBytes(id) {
+        this.syncDisks();
+        return this._contents(this.disks.get(id)).slice();
+    }
+    _forget(id) {
+        if (!id || Object.values(this.slots).flat().includes(id)) return;
+        const disk = this.disks.get(id);
+        if (!disk) return;
+        this.disks.delete(id);
+        for (const file of disk.files || [disk.file]) this.mod.FS.unlink(file);
+        if (disk.files) this.mod.FS.rmdir(`/d/${id}`);
+    }
+    setFdd(drive, id) {
+        const file = id ? this.disks.get(id).file : null;
+        this.syncDisks();
+        this.mod.ccall('w98_fdd', null, ['number', 'string'], [drive, file]);
+        const old = this.slots.fdd[drive];
+        this.slots.fdd[drive] = id || null;
+        this._forget(old);
+    }
+    /** Takes effect with the next reset. */
+    setHdd(drive, id) {
+        this.syncDisks();
+        const old = this.slots.hdd[drive];
+        this.slots.hdd[drive] = id || null;
+        this._bindHdd(drive);
+        this._forget(old);
+    }
+    /** .hdd (Virtual98) is a SCSI disk, the other kinds are SASI or IDE. */
+    _bindHdd(drive) {
+        const id = this.slots.hdd[drive];
+        const file = id ? this.disks.get(id).file : null;
+        const scsi = !!file && /\.(hdd|hdn|hds)$/.test(file);
+        this.mod.ccall('w98_hdd', null, ['number', 'string'], [drive, scsi ? null : file]);
+        this.mod.ccall('w98_hdd', null, ['number', 'string'], [0x20 + drive, scsi ? file : null]);
+    }
+
+    // ---- states
+
+    /** The state in memory of the module, valid until the next call. */
+    _take() {
+        this.syncDisks();
+        const size = this.mod._w98_state_save();
+        if (!size) throw new Error('state: could not be taken');
+        const at = this.mod._w98_state_data();
+        return this.mod.HEAPU8.subarray(at, at + size);
+    }
+    _around() {
+        const disks = [];
+        for (const d of this.disks.values()) disks.push({ id: d.id, name: d.name, pages: d.pages, size: d.size });
+        return { slots: { fdd: [...this.slots.fdd], hdd: [...this.slots.hdd], cd: [...this.slots.cd] }, disks, keys: [...this.held] };
+    }
+    save() {
+        const main = this._take().slice();
+        return { version: STATE_VERSION, main, ...this._around() };
+    }
+    /** Put a state back. All its disks must be known (addDisk). */
+    load(state) {
+        if (state.version !== STATE_VERSION) throw new Error('state: other version');
+        for (const d of state.disks) if (!this.disks.has(d.id)) throw new Error('state: disk missing: ' + d.name);
+        const { mod } = this;
+        const put = () => {
+            const size = state.main ? state.main.length : state.size;
+            const at = mod._w98_state_room(size);
+            if (!at) throw new Error('state: no memory');
+            if (state.main) mod.HEAPU8.set(state.main, at);
+            else state.parts.forEach((part, i) => mod.HEAPU8.set(part, at + i * PAGE));
+        };
+        put();
+        if (state.main && mod._w98_state_check() !== 0) throw new Error('state: made by another version');
+        this.releaseKeys();
+        this.syncDisks();
+        mod._w98_state_prepare();
+        for (const d of state.disks) this._putPages(this.disks.get(d.id), d.pages, d.size);
+        this.slots = { fdd: [...state.slots.fdd], hdd: [...state.slots.hdd], cd: [...(state.slots.cd || [null])] };
+        for (let i = 0; i < 2; i++) this._bindHdd(i);
+        if (mod._w98_state_load() < 0) throw new Error('state: could not be read');
+        for (const code of state.keys) mod._w98_key_break(code);
+        for (const id of [...this.disks.keys()]) this._forget(id);
+    }
+}
+
+/** A row of recent states that share the pages that did not change. */
+export class Rewind {
+    constructor(machine, { maxBytes = 64 << 20, maxStates = 400 } = {}) {
+        this.machine = machine;
+        this.maxBytes = maxBytes;
+        this.maxStates = maxStates;
+        this.clear();
+    }
+    clear() { this.states = []; this.bytes = 0; this.media = ''; }
+    get length() { return this.states.length; }
+
+    /** Forget everything after a disk was changed by hand. */
+    _media() {
+        const media = Object.values(this.machine.slots).flat().join();
+        if (media !== this.media) { this.clear(); this.media = media; }
+    }
+    push(extra) {
+        this._media();
+        const now = this.machine._take();
+        const last = this.states[this.states.length - 1];
+        const parts = [];
+        let added = 0;
+        for (let p = 0, i = 0; p < now.length; p += PAGE, i++) {
+            const part = now.subarray(p, p + PAGE);
+            const old = last && last.parts[i];
+            if (old && same(old, part)) parts.push(old);
+            else { parts.push(part.slice()); added += part.length; }
+        }
+        this.states.push({ version: STATE_VERSION, size: now.length, parts, added, extra, ...this.machine._around() });
+        this.bytes += added;
+        while (this.states.length > 1 && (this.bytes > this.maxBytes || this.states.length > this.maxStates)) {
+            this.states.shift();
+            this.bytes -= this.states[0].added;     // what it replaced is gone with the old one
+        }
+    }
+    /** Go back by one state and return it; the oldest one stays. */
+    back() {
+        this._media();
+        const n = this.states.length;
+        if (!n) return null;
+        const state = this.states[n - 1];
+        if (n > 1) { this.states.pop(); this.bytes -= state.added; }
+        this.machine.load(state);
+        return state;
+    }
+}

@@ -1,0 +1,936 @@
+// The page: files, the run of the machine, sound, input, states and settings.
+import { Machine, Rewind, STATE_VERSION } from './machine.js';
+import { Sound, identifyRoms } from './audio.js';
+import { Keys, KEY, softKeyboard } from './keys.js';
+import { PadOutput, PAD_ACTIONS, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
+import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai } from './config.js';
+import { takeCds } from './cd.js';
+import * as store from './store.js';
+
+const $ = (id) => document.getElementById(id);
+const base = import.meta.url;
+const el = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+
+// ---- settings
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const settings = {
+    machine: MACHINE_DEFAULTS, games: {},
+    midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches,
+    touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
+};
+try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
+const saveSettings = () => { try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
+
+// ---- messages
+
+let toastTimer = 0;
+function toast(text, ms = 2500) {
+    $('toast').textContent = text;
+    $('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms);
+}
+function failed(what, e) {
+    console.error(what, e);
+    const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message));
+    toast(full ? '端末の空き容量が足りません' : `${what}（${(e && e.message) || e}）`, 6000);
+}
+const time = (t) => new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const bytesText = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+
+// ---- the machine
+
+const keys = new Keys();
+const sound = new Sound(base);
+let machine = null, rewind = null, running = false, paused = false, wanted = '';
+let fastBy = new Set(), rewindBy = new Set();
+const context = $('canvas').getContext('2d', { alpha: false });
+const factories = {
+    np2: async () => (await import('../wasm/np2.js')).default,
+    np2kai: async () => (await import('../wasm/np2kai.js')).default,
+    np21kai: async () => (await import('../wasm/np21kai.js')).default,
+};
+
+// ---- what the machine is made of: kept for each game
+
+let options = { ...settings.machine };      // of the machine now
+let game = null;                            // { id, title } of the disk that it starts from
+
+/** The name without what tells one disk of a game from another. */
+const plainTitle = (name) => name.normalize('NFKC').toLowerCase().replace(/\.\w+$/, '')
+    .replace(/[\s_\-(\[（【]*(disk|disc|ディスク|fd|side)?[\s_\-.]*([0-9]{1,2}|[a-h])?[\s)\]）】]*(of\s*\d+)?[)\]）】\s]*$/u, '').trim();
+/** Take the settings that belong to the disks in the drives. */
+async function findGame() {
+    const { fdd, hdd, cd } = settings.drives;
+    const id = fdd[0] || hdd[0] || cd[0] || fdd[1] || hdd[1];
+    const info = id && await store.get('disks', id);
+    const before = game;
+    game = info ? { id, title: info.name.replace(/\.\w+$/, ''), plain: plainTitle(info.name) } : null;
+    if (before && game && (before.id === game.id || (before.plain && before.plain === game.plain))) { game.known = before.known; return; }
+    let own = game && settings.games[game.id];
+    if (game && !own && game.plain) own = Object.values(settings.games).find((g) => g.plain === game.plain);
+    options = { ...MACHINE_DEFAULTS, ...(own ? own.machine : settings.machine) };
+    if (game) game.known = !!own;
+}
+/** The user chose something: remember it for this game, or for all when there is no disk. */
+function setOptions(change) {
+    options = { ...options, ...change };
+    if (game) { settings.games = { ...settings.games, [game.id]: { plain: game.plain, title: game.title, machine: options } }; game.known = true; }
+    else settings.machine = options;
+    saveSettings();
+}
+async function filesInDrives() {
+    const ids = Object.values(settings.drives).flat().filter(Boolean);
+    return (await Promise.all(ids.map((id) => store.get('disks', id)))).filter(Boolean).map((d) => d.file);
+}
+async function romFiles() {
+    const files = {};
+    for (const [, f] of await store.all('files')) if (f.kind === '98') files[f.name] = f.bytes;
+    if (!files['font.bmp'] && !files['font.rom']) {
+        const r = await fetch(new URL('../wasm/font.bmp', base));
+        if (!r.ok) throw new Error('文字データを取得できません');
+        files['font.bmp'] = new Uint8Array(await r.arrayBuffer());
+    }
+    return files;
+}
+let fileStamp = 0;
+/** A machine with this configuration: the one that is there, or a new one. */
+async function machineFor(config) {
+    const id = JSON.stringify([config, fileStamp]);
+    if (machine && machine.id === id) return machine;
+    const files = await romFiles();
+    const { core, ...values } = config;
+    if (files['font.rom']) values.fontfile = '/rom/font.rom';
+    const m = await Machine.create(await factories[core](), { config: values, files, module: { print() {}, printErr(t) { console.debug(t); } } });
+    await dropMachine();
+    m.id = id;
+    m.setup = config;
+    m.onDiskChange = diskChanged;
+    machine = m;
+    keys.machine = m;
+    rewind = new Rewind(m, { maxBytes: 128 << 20, maxStates: 260 });
+    return m;
+}
+async function dropMachine() {
+    if (!machine) return;
+    await keepDisks();
+    keys.releaseAll();
+    machine = keys.machine = rewind = null;
+}
+/** Put an image from the store into the machine. */
+async function loadDisk(m, id, pages, size) {
+    if (m.disks.has(id)) return m.disks.get(id);
+    const [info, image] = await Promise.all([store.get('disks', id), store.get('images', id)]);
+    if (!info || !image) throw new Error('ディスクのファイルがありません');
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    if (info.kind === 'cd') {
+        if (m.disks.has(id)) return m.disks.get(id);
+        let at = 0;
+        return m.addCd(id, info.name, info.parts.map((p) => ({ name: p.name, bytes: bytes.subarray(at, at += p.size) })));
+    }
+    const stored = new Map((await store.all('pages', store.pageRange(id))).map(([[, p], v]) => [p, v]));
+    if (m.disks.has(id)) return m.disks.get(id);
+    kept.set(id, { pages: stored, size: info.size });
+    return m.addDisk(id, info.file, bytes, pages || stored, size || info.size);
+}
+const putIn = (m, kind, drive, id) => { if (kind === 'fdd') m.setFdd(drive, id); else if (kind === 'hdd') m.setHdd(drive, id); else m.setCd(id); };
+/** Switch on with what is in the drives. */
+async function boot() {
+    await findGame();
+    const m = await machineFor(configOf(options, await filesInDrives()));
+    for (const kind of ['hdd', 'cd', 'fdd']) {
+        for (let i = 0; i < m.slots[kind].length; i++) {
+            const id = settings.drives[kind][i];
+            if (m.slots[kind][i] === id) continue;
+            try {
+                if (id) await loadDisk(m, id);
+                putIn(m, kind, i, id);
+            } catch (e) { settings.drives[kind][i] = null; failed('ディスクを入れられませんでした', e); }
+        }
+    }
+    saveSettings();
+    sound.machineReset();
+    m.reset();
+    rewind.clear();
+    setPaused(false);
+    play();
+}
+
+// ---- running
+
+let last = 0, owed = 0, sinceRewind = 0, backAt = 0, backState = null, sinceAuto = 0, frames = 0;
+const speedNow = () => (fastBy.size ? settings.fast : settings.speed);
+
+function draw() {
+    const p = machine.picture();
+    if (!p) return;
+    const c = $('canvas');
+    if (c.height !== p.height) c.height = p.height;
+    context.putImageData(new ImageData(p.data, p.stride, p.height), 0, 0);
+}
+function play() {
+    $('start').hidden = true;
+    if (running) return;
+    running = true;
+    last = performance.now();
+    owed = 0;
+    requestAnimationFrame(loop);
+}
+function loop(now) {
+    if (!running || !machine) { running = false; return; }
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (rewindBy.size) { stepBack(now); return; }
+    if (paused || busy) return;
+    try {
+        const speed = speedNow(), one = machine.frameSeconds;
+        moveMouse(dt);
+        keys.tick(now, speed);
+        owed += dt * speed * (1 + sound.correction);
+        const begin = performance.now();
+        while (owed >= one) {
+            owed -= one;
+            const late = performance.now() - begin > 30;
+            const lastOne = owed < one || late;
+            machine.frame(lastOne);
+            keys.frame();
+            sound.frame(machine.pcm, machine.midi, speed);
+            sinceRewind += one / speed;
+            clickEnds();
+            if (late) { owed = 0; break; }
+        }
+        draw();
+        if (sinceRewind >= 0.25) { sinceRewind = 0; rewind.push(sound.midi.take()); }
+        showLamps();
+        if (machine.poweredOff()) { toast('ゲームが電源を切りました'); setPaused(true); }
+    } catch (e) {
+        running = false;
+        failed('エミュレータが止まりました。「ディスク」のリセットを押してください', e);
+        machine = keys.machine = null;
+        return;
+    }
+    sinceAuto += dt;
+    if (sinceAuto > 30) { sinceAuto = 0; autoSave(true); }
+    if (++frames % 20 === 0) kbd.lamps(machine.locks);
+}
+function showLamps() {
+    const bits = machine.lamps();
+    for (const i of $('lamps').children) i.classList.toggle('on', !!(bits & i.dataset.lamp));
+}
+function setPaused(on) {
+    paused = on;
+    $('pause').textContent = on ? '再開' : '一時停止';
+    banner();
+    if (on) keys.releaseAll();
+}
+function banner() {
+    const s = speedNow();
+    const text = rewindBy.size ? `◀◀ 巻き戻し（残り${Math.round(rewind ? rewind.length / 4 : 0)}秒）` : paused ? '一時停止' : s !== 1 ? `▶ ${s}倍` : '';
+    $('banner').textContent = text;
+    $('banner').hidden = !text;
+}
+
+// ---- rewind
+
+function stepBack(now) {
+    if (now < backAt || !rewind) return;
+    backAt = now + 80;
+    const s = rewind.back();
+    if (!s) return;
+    backState = s;
+    machine.frame(true);
+    draw();
+    banner();
+}
+function holdRewind(source, on) {
+    if (on === rewindBy.has(source)) return;
+    if (on) {
+        if (!machine || !running || busy) return;
+        if (!rewindBy.size) { sound.hushModule(); backAt = 0; backState = null; }
+        rewindBy.add(source);
+    } else {
+        rewindBy.delete(source);
+        if (!rewindBy.size && machine && backState) {
+            // the picture took a frame: back to the state itself
+            keys.releaseAll();
+            machine.load(backState);
+            sound.midi.put(backState.extra);
+            sound.restoreModule();
+            for (const d of machine.disks.values()) diskChanged(d);
+            backState = null;
+            sinceRewind = 0;
+        }
+    }
+    banner();
+}
+
+// ---- disks: what the machine writes stays on the device
+
+const kept = new Map();     // id -> { pages, size } as in the store
+let keepTimer = 0, keeping = Promise.resolve();
+function diskChanged() { if (!keepTimer) keepTimer = setTimeout(keepDisks, 1000); }
+function keepDisks() {
+    clearTimeout(keepTimer);
+    keepTimer = 0;
+    if (!machine) return keeping;
+    machine.syncDisks();
+    const list = [], after = [];
+    for (const d of machine.disks.values()) {
+        const before = kept.get(d.id);
+        if (!before || (before.pages === d.pages && before.size === d.size)) continue;
+        for (const [p, v] of d.pages) if (before.pages.get(p) !== v) list.push(['pages', [d.id, p], v]);
+        for (const p of before.pages.keys()) if (!d.pages.has(p)) list.push(['pages', [d.id, p]]);
+        after.push([d.id, { pages: d.pages, size: d.size }, before.size !== d.size]);
+    }
+    if (!after.length) return keeping;
+    for (const [id, now] of after) kept.set(id, now);
+    keeping = keeping.then(async () => {
+        for (const [id, now, resized] of after) {
+            if (!resized) continue;
+            const info = await store.get('disks', id);
+            if (info) list.push(['disks', id, { ...info, size: now.size }]);
+        }
+        await store.write(list);
+    }).catch((e) => failed('ディスクへの書き込みを端末に残せませんでした', e));
+    return keeping;
+}
+
+const FLOPPY = /\.(d88|88d|d98|98d|fdi|xdf|hdm|tfd|dup|2hd|2dd|hdb|flp|ima|img|bin|dsk|fdd|nfd|dcp|dcu|dip|fim)$/i;
+const HARD = /\.(hdi|nhd|thd|hdd|slh|vhd|hdn|hds)$/i;
+const FLOPPY_KAI = /\.(nfd|dcp|dcu|fdd|dip|fim)$/i;
+const RAW = [1228800, 1261568, 1474560];
+const ROM98 = /^(font\.(rom|bmp)|bios\.rom|sound\.rom|itf\.rom|scsi\.rom|2608_(bd|sd|top|hh|tom|rim)\.wav)$/;
+
+/** A D88 file may hold several disks one after another. */
+function splitD88(name, bytes) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), parts = [];
+    for (let at = 0; at + 688 <= bytes.length;) {
+        const size = v.getUint32(at + 28, true);
+        if (size < 688 || at + size > bytes.length + 16) break;
+        parts.push(bytes.slice(at, at + size));
+        at += size;
+    }
+    if (parts.length < 2) return [{ name, bytes }];
+    return parts.map((b, i) => ({ name: name.replace(/(\.\w+)$/, ` (${i + 1})$1`), bytes: b }));
+}
+/** Plain images of 2DD disks (640 and 720 KB) as D88. */
+function wrap2dd(name, bytes) {
+    const sectors = bytes.length / 160 / 512, track = sectors * 528;
+    const out = new Uint8Array(688 + 160 * track), v = new DataView(out.buffer);
+    out[27] = 0x10;
+    v.setUint32(28, out.length, true);
+    for (let t = 0; t < 160; t++) {
+        const start = 688 + t * track;
+        v.setUint32(32 + t * 4, start, true);
+        for (let s = 0; s < sectors; s++) {
+            const at = start + s * 528;
+            out.set([t >> 1, t & 1, s + 1, 2], at);
+            v.setUint16(at + 4, sectors, true);
+            v.setUint16(at + 14, 512, true);
+            out.set(bytes.subarray((t * sectors + s) * 512, (t * sectors + s + 1) * 512), at + 16);
+        }
+    }
+    return { name: name.replace(/(\.\w+)?$/, '.d88'), bytes: out };
+}
+async function addDiskFile(name, bytes, kind) {
+    const id = await store.hash(bytes);
+    const old = await store.get('disks', id);
+    if (old) return id;
+    await store.write([
+        ['disks', id, { name, file: name, kind, size: bytes.length, base: bytes.length, added: Date.now() }],
+        ['images', id, new Blob([bytes])],
+    ]);
+    return id;
+}
+async function addCdFiles(cd) {
+    const blob = new Blob(cd.parts.flatMap((p) => p.bytes));
+    const id = await store.hash(new Uint8Array(await blob.arrayBuffer()));
+    if (await store.get('disks', id)) return;
+    const parts = cd.parts.map((p) => ({ name: p.name, size: p.bytes.reduce((n, b) => n + b.length, 0) }));
+    await store.write([['disks', id, { name: cd.name, file: cd.file, kind: 'cd', size: blob.size, base: blob.size, parts, added: Date.now() }], ['images', id, blob]]);
+}
+/** Sort the user's files into disks and ROMs. */
+async function addFiles(list) {
+    let files = [];
+    const bad = [];
+    let disks = 0, roms = 0, modules = 0;
+    busyWith('読み込み中…');
+    try {
+        for (const f of list) {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            if (/\.zip$/i.test(f.name) || (bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 3 && bytes[3] === 4)) {
+                try { files.push(...await store.unzip(bytes)); } catch (e) { bad.push(`${f.name}：${e.message}`); }
+            } else files.push({ name: f.name, bytes });
+        }
+        const { cds, rest, errors } = takeCds(files);
+        bad.push(...errors);
+        for (const cd of cds) { await addCdFiles(cd); disks++; }
+        files = rest;
+        const unknown = [];
+        for (const f of files) {
+            const name = f.name.toLowerCase();
+            if (ROM98.test(name)) { await store.write([['files', name, { name, kind: '98', text: '本体用', bytes: f.bytes }]]); roms++; fileStamp++; continue; }
+            if (HARD.test(name)) { await addDiskFile(f.name, f.bytes, 'hdd'); disks++; continue; }
+            if (/\.(d88|88d|d98|98d)$/.test(name)) { for (const d of splitD88(f.name, f.bytes)) { await addDiskFile(d.name, d.bytes, 'fdd'); disks++; } continue; }
+            if (/\.fdi$/.test(name) || FLOPPY_KAI.test(name) || RAW.includes(f.bytes.length)) { await addDiskFile(f.name, f.bytes, 'fdd'); disks++; continue; }
+            if (f.bytes.length === 655360 || f.bytes.length === 737280) { const d = wrap2dd(f.name, f.bytes); await addDiskFile(d.name, d.bytes, 'fdd'); disks++; continue; }
+            unknown.push(f);
+        }
+        const maybe = unknown.filter((f) => f.bytes.length >= 4096 && f.bytes.length <= 8 << 20);
+        const found = maybe.length ? await identifyRoms(base, maybe) : [];
+        for (const f of unknown) {
+            const r = found[maybe.indexOf(f)];
+            if (r) { await store.write([['files', `midi/${await store.hash(f.bytes)}`, { name: f.name, kind: r.core, text: r.text, bytes: f.bytes }]]); modules++; }
+            else bad.push(FLOPPY.test(f.name) ? `${f.name}：この大きさのフロッピーには対応していません` : f.name);
+        }
+    } catch (e) { failed('ファイルを追加できませんでした', e); return; } finally { busyWith(''); }
+    const parts = [disks && `ディスク${disks}枚`, roms && `本体のROM${roms}個`, modules && `音源のROM${modules}個`].filter(Boolean);
+    if (parts.length) toast(`${parts.join('、')}を追加しました`);
+    if (bad.length) toast(`読めないファイル：${bad.slice(0, 4).join('、')}${bad.length > 4 ? ` ほか${bad.length - 4}個` : ''}`, 7000);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    if (modules) await midiAdded();
+    refresh();
+}
+
+/** Some images need the other emulator, and that means to start again. */
+async function canTake(kind, id) {
+    const { file } = await store.get('disks', id);
+    const { core } = machine.setup;
+    if (kind === 'hdd' || (kind === 'cd' ? core === 'np21kai' : core !== 'np2' || !needsKai(file))) return true;
+    return confirm('このイメージは「ネコ2kai」で読みます。本体を切り替えて再起動しますか？');
+}
+async function insert(kind, drive, id) {
+    settings.drives[kind][drive] = id;
+    // one image, one drive
+    if (id) settings.drives[kind].forEach((v, i) => { if (v === id && i !== drive) settings.drives[kind][i] = null; });
+    saveSettings();
+    const live = machine && running;
+    if (live && id && !(await canTake(kind, id))) {
+        settings.drives[kind][drive] = machine.slots[kind][drive];
+        saveSettings();
+        refresh();
+        return;
+    }
+    if (!live || kind === 'hdd' || (kind === 'cd' && machine.setup.core !== 'np21kai') || (id && machine.setup.core === 'np2' && needsKai((await store.get('disks', id)).file))) {
+        if (!id && !live) { refresh(); return; }
+        await boot();
+        closeSheet();
+        return;
+    }
+    if (id) await loadDisk(machine, id);
+    if (kind === 'cd') { machine.setCd(id); toast(id ? 'CDを入れました' : 'CDを出しました'); refresh(); return; }
+    for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
+    if (id) machine.setFdd(drive, id);
+    toast(id ? `FD${drive + 1}に入れました` : `FD${drive + 1}から出しました`);
+    refresh();
+}
+
+// ---- states: 'auto', 'quick' and 1 to 8
+
+let busy = false, undo = null;
+function busyWith(text) { busy = !!text; if (text) toast(text, 60000); else $('toast').hidden = true; }
+
+function snapshot() {
+    const s = machine.save();
+    return { ...s, setup: machine.setup, options, midi: sound.midi.take(), time: Date.now() };
+}
+const titleNow = () => (game ? game.title : '');
+async function writeState(key, quickly) {
+    const s = snapshot();
+    const shot = await new Promise((resolve) => {
+        const c = el('canvas', '', { width: 320, height: 200 });
+        c.getContext('2d').drawImage($('canvas'), 0, 0, 320, 200);
+        resolve(c.toDataURL('image/jpeg', 0.7));
+    });
+    const main = quickly ? { bytes: s.main } : await store.pack(s.main);
+    const title = titleNow();
+    await store.write([['states', key, { ...s, main }], ['stateinfo', key, { time: s.time, title, shot }]]);
+}
+async function saveState(key, label) {
+    if (!machine || busy) return;
+    try {
+        await writeState(key);
+        toast(`${label}にセーブしました`);
+        if (sheetPage === 'states') showStates();
+    } catch (e) { failed('セーブできませんでした', e); }
+}
+let autoRunning = false, autoAt = 0;
+async function autoSave(soft) {
+    if (!machine || autoRunning || rewindBy.size || busy) return;
+    if (!soft && Date.now() - autoAt < 1000) return;
+    autoRunning = true;
+    autoAt = Date.now();
+    try { await writeState('auto', !soft); } catch (e) { if (soft) failed('続きの記録を残せませんでした', e); } finally { autoRunning = false; }
+}
+async function putState(s) {
+    if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
+    const m = await machineFor(s.setup);
+    for (const d of s.disks) await loadDisk(m, d.id, d.pages, d.size);
+    keys.releaseAll();
+    sound.hushModule();
+    m.load(s);
+    sound.midi.put(s.midi);
+    sound.restoreModule();
+    settings.drives = { fdd: [...m.slots.fdd], hdd: [...m.slots.hdd], cd: [...m.slots.cd] };
+    await findGame();
+    options = { ...MACHINE_DEFAULTS, ...s.options };
+    saveSettings();
+    rewind.clear();
+    diskChanged();
+    draw();
+}
+async function loadState(key, label) {
+    if (busy) return;
+    sound.start().catch(() => {});
+    try {
+        const s = await store.get('states', key);
+        if (!s) { toast(`${label}はまだ空です`); return; }
+        busyWith('ロード中…');
+        const before = machine && running ? snapshot() : null;
+        await putState({ ...s, main: await store.unpack(s.main) });
+        if (before) undo = before;
+        busyWith('');
+        toast(key === 'auto' ? '続きから始めます' : `${label}をロードしました`);
+        setPaused(false);
+        play();
+        closeSheet();
+    } catch (e) { busyWith(''); failed('ロードできませんでした', e); }
+}
+const SLOTS = [['quick', 'クイック'], ...Array.from({ length: 8 }, (_, i) => [`s${i + 1}`, `スロット${i + 1}`])];
+
+// ---- input
+
+const mouse = { x: 0, y: 0, buttons: 0, ends: [] };
+function mouseButton(n, on) {
+    mouse.buttons = on ? mouse.buttons | n : mouse.buttons & ~n;
+    sendMouse(0, 0);
+}
+function sendMouse(dx, dy) {
+    mouse.x += dx; mouse.y += dy;
+    const x = Math.trunc(mouse.x), y = Math.trunc(mouse.y);
+    mouse.x -= x; mouse.y -= y;
+    if (machine) machine.mouse(x, y, mouse.buttons);
+}
+/** A tap is over before the game looks: hold the button for some frames. */
+function click(n) { mouseButton(n, true); mouse.ends.push([n, 5]); }
+function clickEnds() {
+    for (const e of mouse.ends) if (--e[1] === 0) mouseButton(e[0], false);
+    mouse.ends = mouse.ends.filter((e) => e[1] > 0);
+}
+function moveMouse(dt) {
+    const v = 420 * dt * settings.mouse / 100;
+    let [x, y] = controller.stick;
+    for (const out of [touchOut, controllerOut]) {
+        const b = out.mouseBits;
+        x += (b & 8 ? 0.6 : 0) - (b & 4 ? 0.6 : 0);
+        y += (b & 2 ? 0.6 : 0) - (b & 1 ? 0.6 : 0);
+    }
+    if (x || y) sendMouse(x * v, y * v);
+}
+
+function command(name, on, source) {
+    if (name === 'rewind') { holdRewind(source, on); return; }
+    if (name === 'fast') { if (on) fastBy.add(source); else fastBy.delete(source); banner(); return; }
+    if (!on) return;
+    if (name === 'quicksave') saveState('quick', 'クイック');
+    else if (name === 'quickload') loadState('quick', 'クイックセーブ');
+    else if (name === 'states') toggleSheet('states');
+    else if (name === 'disks') toggleSheet('disks');
+    else if (name === 'menu') toggleSheet(sheetPage || 'play');
+    else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
+    else if (name === 'pause') setPaused(!paused);
+    else if (name === 'speed') {
+        settings.speed = SPEEDS[(SPEEDS.indexOf(settings.speed) + 1) % SPEEDS.length];
+        saveSettings(); fillSettings(); banner(); toast(`速度 ${settings.speed}倍`);
+    }
+}
+let lines = [0xFF, 0xFF];
+const joystick = (n) => (v) => { lines[n] = v; if (machine) machine.joy(lines[0] & lines[1]); };
+const touchOut = new PadOutput(keys, joystick(0), command, mouseButton);
+const controllerOut = new PadOutput(keys, joystick(1), command, mouseButton);
+const controller = new Controller(controllerOut);
+touchOut.configure(settings.touch);
+controllerOut.configure(settings.controller);
+const padButtons = Object.fromEntries(TOUCH_BUTTONS.map(([id]) => [id, document.querySelector(`[data-pad="${id}"]`)]));
+wireTouchPad(touchOut, $('pad'), padButtons);
+for (const b of document.querySelectorAll('[data-hold]')) {
+    const name = b.dataset.hold;
+    holdButton(b, () => { b.classList.add('active'); command(name, true, b); }, () => { b.classList.remove('active'); command(name, false, b); });
+}
+for (const b of document.querySelectorAll('[data-tap]')) b.onclick = () => command(b.dataset.tap, true, b);
+
+const kbd = softKeyboard($('keyboard'), keys, () => showKeyboard(false));
+function showKeyboard(on) {
+    $('keyboard').hidden = !on;
+    document.body.classList.toggle('typing', on);
+    $('show-keyboard').textContent = on ? 'キーボードを閉じる' : 'キーボードを出す';
+    if (on) closeSheet();
+}
+
+const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet') && !e.target.closest('button');
+const downNow = new Set();
+addEventListener('keydown', (e) => {
+    if (typing(e) || !(e.code in KEY) || !running || e.metaKey) return;
+    e.preventDefault();
+    if (e.repeat || downNow.has(e.code)) return;
+    downNow.add(e.code);
+    keys.press(e.code);
+});
+addEventListener('keyup', (e) => { if (downNow.delete(e.code)) { e.preventDefault(); keys.release(e.code); } });
+addEventListener('blur', () => { downNow.clear(); keys.releaseAll(); });
+
+// The screen as a trackpad
+{
+    const c = $('canvas'), touches = new Map();
+    let moved = 0, began = 0, most = 0, drag = false, tapped = 0;
+    const scale = () => 640 / c.getBoundingClientRect().width * settings.mouse / 100;
+    c.addEventListener('pointerdown', (e) => {
+        if (document.pointerLockElement === c) return;
+        e.preventDefault();
+        c.setPointerCapture(e.pointerId);
+        touches.set(e.pointerId, [e.clientX, e.clientY]);
+        if (touches.size === 1) {
+            moved = 0; most = 1; began = performance.now();
+            drag = began - tapped < 280;
+            if (drag) mouseButton(1, true);
+        } else most = Math.max(most, touches.size);
+        if (e.pointerType === 'mouse' && c.requestPointerLock) { const p = c.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
+    });
+    c.addEventListener('pointermove', (e) => {
+        if (document.pointerLockElement === c) { sendMouse(e.movementX * scale(), e.movementY * scale()); return; }
+        const t = touches.get(e.pointerId);
+        if (!t || [...touches.keys()][0] !== e.pointerId) return;
+        const dx = e.clientX - t[0], dy = e.clientY - t[1];
+        t[0] = e.clientX; t[1] = e.clientY;
+        moved += Math.hypot(dx, dy);
+        if (moved > 6 || drag) sendMouse(dx * scale(), dy * scale());
+    });
+    const end = (e) => {
+        if (!touches.delete(e.pointerId) || touches.size) return;
+        if (drag) { mouseButton(1, false); drag = false; }
+        if (e.type === 'pointerup' && moved <= 6 && performance.now() - began < 350) { click(most > 1 ? 2 : 1); tapped = most > 1 ? 0 : performance.now(); }
+    };
+    for (const type of ['pointerup', 'pointercancel']) c.addEventListener(type, end);
+    c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    const locked = (on) => (e) => {
+        if (document.pointerLockElement !== c || e.button === 1) return;
+        mouseButton(e.button === 2 ? 2 : 1, on);
+    };
+    addEventListener('mousedown', locked(true));
+    addEventListener('mouseup', locked(false));
+}
+
+// ---- the sheet
+
+let sheetPage = '';
+const pages = {
+    disks: showDisks, states: showStates, play: fillSettings,
+    machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showFiles('rom-list', (f) => f.kind === '98'); },
+    midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind !== '98'); },
+    about: async () => {
+        if (!navigator.storage || !navigator.storage.estimate) return;
+        const { usage, quota } = await navigator.storage.estimate();
+        $('storage').textContent = `このサイト全体の使用量：${bytesText(usage)}（上限の目安 ${bytesText(quota)}）`;
+    },
+};
+function openSheet(page) {
+    sheetPage = page;
+    $('sheet').hidden = false;
+    if (!$('keyboard').hidden) showKeyboard(false);
+    for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== page;
+    for (const t of document.querySelectorAll('[data-tab]')) t.toggleAttribute('aria-current', t.dataset.tab === page);
+    $('sheet').scrollTop = 0;
+    refresh();
+}
+function closeSheet() { $('sheet').hidden = true; controller.capture = null; }
+function toggleSheet(page) { if (!$('sheet').hidden && sheetPage === page) closeSheet(); else openSheet(page); }
+function refresh() { if (!$('sheet').hidden && pages[sheetPage]) Promise.resolve(pages[sheetPage]()).catch((e) => failed('表示できませんでした', e)); }
+for (const t of document.querySelectorAll('[data-tab]')) t.onclick = () => openSheet(t.dataset.tab);
+$('sheet-close').onclick = closeSheet;
+
+const button = (text, action, on = false) => {
+    const b = el('button', text, { type: 'button', className: on ? 'on' : '' });
+    b.onclick = async () => { b.disabled = true; try { await action(); } catch (e) { failed(`「${text}」ができませんでした`, e); } b.disabled = false; };
+    return b;
+};
+async function showDisks() {
+    const [list, changed] = [await store.all('disks'), new Set()];
+    for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
+    list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+    const box = $('disk-list');
+    box.replaceChildren(...list.map(([id, d]) => {
+        const item = el('div', '', { className: 'item' });
+        const p = el('p', d.name + ' ');
+        p.append(el('small', `${{ hdd: 'HDD', fdd: 'FD', cd: 'CD-ROM' }[d.kind]}・${bytesText(d.size)}${changed.has(id) ? '・書き込みあり' : ''}`));
+        const b = el('div', '', { className: 'buttons' });
+        for (let i = 0; i < (d.kind === 'cd' ? 1 : 2); i++) {
+            const inside = settings.drives[d.kind][i] === id;
+            b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return insert(d.kind, i, inside && running ? null : id); }, inside));
+        }
+        b.append(button('その他', () => { more.hidden = !more.hidden; }));
+        const more = el('div', '', { className: 'buttons', hidden: true });
+        more.style.marginTop = '8px';
+        more.append(
+            ...(d.kind === 'cd' ? [] : [button('書き出す', () => exportDisk(id, d))]),
+            button('名前を変える', async () => { const name = prompt('新しい名前', d.name); if (name) { await store.write([['disks', id, { ...await store.get('disks', id), name }]]); refresh(); } }),
+            ...(d.kind === 'cd' ? [] : [button('書き込みを消して最初に戻す', async () => {
+                if (inUse(id)) { toast('使用中です。先にドライブから出してください'); return; }
+                if (!confirm(`「${d.name}」に書き込まれたセーブなどを消して、追加した時の状態に戻しますか？`)) return;
+                await clearPages(id); await store.write([['disks', id, { ...await store.get('disks', id), size: d.base }]]); kept.delete(id); refresh();
+            })]),
+            button('削除', async () => {
+                if (inUse(id)) { toast('使用中です。先にドライブから出してください'); return; }
+                if (!confirm(`「${d.name}」を端末から削除しますか？ このディスクを使うステートセーブも読めなくなります。`)) return;
+                await clearPages(id); await store.write([['disks', id], ['images', id]]); kept.delete(id);
+                for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (v === id ? null : v));
+                { const { [id]: gone, ...others } = settings.games; settings.games = others; }
+                saveSettings(); refresh();
+            }));
+        item.append(p, b, more);
+        return item;
+    }));
+    if (!list.length) box.append(el('p', 'まだディスクがありません。', { className: 'hint' }));
+}
+const inUse = (id) => !!machine && running && Object.values(machine.slots).flat().includes(id);
+async function clearPages(id) { await keepDisks(); await store.write((await store.all('pages', store.pageRange(id))).map(([key]) => ['pages', key])); }
+async function exportDisk(id, d) {
+    await keepDisks();
+    const info = await store.get('disks', id);
+    const image = new Uint8Array(await (await store.get('images', id)).arrayBuffer());
+    const out = new Uint8Array(info.size);
+    out.set(image.subarray(0, info.size));
+    for (const [[, p], v] of await store.all('pages', store.pageRange(id))) if (p * 4096 < out.length) out.set(v.subarray(0, Math.min(4096, out.length - p * 4096)), p * 4096);
+    const ext = /\.\w+$/.exec(d.file)[0];
+    const file = new File([out], /\.\w+$/.test(d.name) ? d.name : d.name + ext, { type: 'application/octet-stream' });
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = el('a', '', { href: URL.createObjectURL(file), download: file.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function showStates() {
+    $('undo-load').hidden = !undo;
+    const infos = new Map(await store.all('stateinfo'));
+    $('state-list').replaceChildren(...[['auto', '自動（続きから）'], ...SLOTS].map(([key, label]) => {
+        const info = infos.get(key);
+        const card = el('div', '', { className: 'state' });
+        const shot = el('div', info ? '' : '空き', { className: 'shot' });
+        if (info) shot.style.backgroundImage = `url(${info.shot})`;
+        const p = el('p', label);
+        if (info) p.append(el('br'), `${info.title} ${time(info.time)}`);
+        const b = el('div', '', { className: 'buttons' });
+        const load = button('ロード', () => loadState(key, label));
+        load.disabled = !info;
+        if (key !== 'auto') {
+            const save = button('セーブ', async () => { if (info && !confirm(`${label}に上書きしますか？`)) return; await saveState(key, label); });
+            save.disabled = !machine;
+            b.append(save);
+        }
+        b.append(load);
+        card.append(shot, p, b);
+        return card;
+    }));
+}
+async function showFiles(box, which) {
+    const list = (await store.all('files')).filter(([, f]) => which(f));
+    $(box).replaceChildren(...list.map(([key, f]) => {
+        const item = el('div', '', { className: 'item' });
+        const p = el('p', f.name + ' ');
+        p.append(el('small', f.text));
+        const b = el('div', '', { className: 'buttons' });
+        b.append(button('削除', async () => { if (!confirm(`「${f.name}」を端末から削除しますか？`)) return; await store.write([['files', key]]); if (f.kind === '98') fileStamp++; refresh(); }));
+        item.append(p, b);
+        return item;
+    }));
+}
+
+// ---- settings on the sheet
+
+function option(select, list) { select.replaceChildren(...list.map(([value, text]) => el('option', text, { value }))); }
+option($('speed'), SPEEDS.map((s) => [s, `${s}倍`]));
+option($('fast-speed'), [2, 3, 4, 6, 8].map((s) => [s, `${s}倍`]));
+option($('cpu'), CPUS);
+option($('board'), BOARDS.map(([id, name]) => [id, name]));
+option($('clock'), [...CLOCKS, ['free', '数字で決める…']]);
+option($('preset'), [['', '自分で決めた設定'], ...PRESETS.map(([id, name]) => [id, name])]);
+Object.assign($('mhz'), { min: CLOCK_MIN, max: CLOCK_MAX });
+let freeClock = false;
+const CORE_NAMES = { np2: 'ネコ2（表示の互換重視）', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai（386以上）' };
+async function showMachine() {
+    $('game-line').textContent = game ? `「${game.title}」${game.known ? 'の設定です。' : 'は標準の設定です。変えると、このゲームの設定として覚えます。'}` : 'ディスクが入っていない時の、標準の設定です。';
+    $('game-reset').hidden = !(game && game.known);
+    $('core-line').textContent = `使うエミュレータ：${CORE_NAMES[coreFor(options, await filesInDrives())]}`;
+}
+function fillSettings() {
+    const listed = CLOCKS.some(([mhz]) => mhz === options.mhz);
+    const preset = PRESETS.find(([, , o]) => Object.keys(o).every((k) => o[k] === options[k]));
+    const values = {
+        speed: settings.speed, 'fast-speed': settings.fast, volume: settings.volume, 'midi-volume': settings.midiVolume, 'mouse-speed': settings.mouse,
+        preset: preset ? preset[0] : '', emulator: options.emulator, cpu: options.cpu, clock: listed ? options.mhz : 'free', mhz: options.mhz,
+        memory: options.memory, board: options.board, gdc: options.gdc, 'midi-module': settings.midi,
+    };
+    for (const id in values) $(id).value = String(values[id]);
+    $('mhz-row').hidden = listed && !freeClock;
+    if (freeClock) $('clock').value = 'free';
+    $('show-pad').checked = settings.pad;
+    $('smooth').checked = settings.smooth;
+}
+const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
+change('speed', (e) => { settings.speed = +e.value; }, banner);
+change('fast-speed', (e) => { settings.fast = +e.value; });
+const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings.midiVolume / 100) ** 1.5);
+change('volume', (e) => { settings.volume = +e.value; }, volumes);
+change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
+change('mouse-speed', (e) => { settings.mouse = +e.value; });
+const look = () => { document.body.classList.toggle('no-pad', !settings.pad); $('canvas').classList.toggle('smooth', settings.smooth); };
+change('show-pad', (e) => { settings.pad = e.checked; }, look);
+change('smooth', (e) => { settings.smooth = e.checked; }, look);
+const again = (o) => {
+    setOptions(o);
+    fillSettings();
+    showMachine();
+    if (running) boot().catch((e) => failed('起動できませんでした', e));
+};
+$('preset').onchange = () => { const p = PRESETS.find(([id]) => id === $('preset').value); freeClock = false; if (p) again(p[2]); };
+$('emulator').onchange = () => again({ emulator: $('emulator').value });
+$('cpu').onchange = () => again({ cpu: $('cpu').value });
+$('clock').onchange = () => { freeClock = $('clock').value === 'free'; if (freeClock) { fillSettings(); $('mhz').focus(); } else again({ mhz: +$('clock').value }); };
+$('mhz').onchange = () => {
+    const v = parseFloat($('mhz').value.normalize('NFKC'));
+    if (!(v >= CLOCK_MIN && v <= CLOCK_MAX)) { toast(`${CLOCK_MIN}〜${CLOCK_MAX} の数字を入れてください`); fillSettings(); return; }
+    again({ mhz: Math.round(v * 1000) / 1000 });
+};
+$('memory').onchange = () => again({ memory: +$('memory').value });
+$('board').onchange = () => again({ board: +$('board').value });
+$('gdc').onchange = () => again({ gdc: +$('gdc').value });
+$('game-reset').onclick = () => {
+    const plain = game.plain;
+    settings.games = Object.fromEntries(Object.entries(settings.games).filter(([id, g]) => id !== game.id && !(plain && g.plain === plain)));
+    options = { ...settings.machine };
+    game.known = false;
+    freeClock = false;
+    saveSettings(); fillSettings(); showMachine();
+    if (running) boot().catch((e) => failed('起動できませんでした', e));
+};
+
+// ---- pads
+
+function padLabels() {
+    for (const [id] of TOUCH_BUTTONS) padButtons[id].textContent = actionLabel(settings.touch.buttons[id]).replace('（押す間）', '').replace('＋', '＋\n');
+}
+function assignments(box, which, buttons, defaults, output) {
+    const rows = [];
+    const apply = () => { output.configure(settings[which]); saveSettings(); padLabels(); };
+    const pick = (label, value, groups, set) => {
+        const l = el('label', '', { className: 'assign' });
+        const s = el('select');
+        for (const [name, items] of groups) { const g = el('optgroup', '', { label: name }); g.append(...items.map(([v, t]) => el('option', t, { value: v }))); s.append(g); }
+        s.value = value;
+        s.onchange = () => { set(s.value); apply(); };
+        l.append(el('span', label), s);
+        rows.push(l);
+        return l;
+    };
+    const now = settings[which];
+    pick('方向', now.directions, [['方向', PAD_DIRECTIONS]], (v) => { settings[which] = { ...settings[which], directions: v }; });
+    const byButton = new Map(buttons.map(([id, name]) => [id, pick(name, now.buttons[id] || '', PAD_ACTIONS, (v) => { settings[which] = { ...settings[which], buttons: { ...settings[which].buttons, [id]: v } }; })]));
+    const reset = button('最初の割り当てに戻す', () => { settings[which] = defaults; apply(); assignments(box, which, buttons, defaults, output); });
+    $(box).replaceChildren(...rows, reset);
+    return byButton;
+}
+assignments('touch-settings', 'touch', TOUCH_BUTTONS.map(([id, name]) => [id, id.startsWith('s') ? `小ボタン${name}` : `${name}ボタン`]), TOUCH_DEFAULTS, touchOut);
+const controllerRows = () => assignments('controller-settings', 'controller', CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, controllerOut);
+controllerRows();
+controller.onChange = () => {
+    $('controller-name').textContent = controller.name ? `接続中：${controller.name.replace(/\(.*/, '')}。右スティックはマウスを動かします。` : 'コントローラーをBluetoothでつなぎ、ボタンを1つ押すと使えます。右スティックはマウスを動かします。';
+    if (controller.name && running) toast('コントローラーがつながりました');
+};
+controller.onChange();
+padLabels();
+
+// ---- MIDI module
+
+const MODULES = { cm32l: ['mt32', 2], mt32: ['mt32', 1], sc55mk2: ['sc55', 2], sc55: ['sc55', 1] };
+async function openModule() {
+    const choice = MODULES[settings.midi];
+    if (!choice) { sound.openModule(null); return; }
+    const roms = (await store.all('files')).filter(([, f]) => f.kind === choice[0]).map(([, f]) => ({ name: f.name, bytes: f.bytes }));
+    sound.openModule({ core: choice[0], kind: choice[1], roms });
+}
+/** ROMs came in: take the first module that they make, if none plays yet. */
+async function midiAdded() {
+    if (settings.midi !== 'off') { await openModule(); return; }
+    const have = (await store.all('files')).map(([, f]) => [f.kind, f.text]);
+    const has = (kind, re) => have.some(([k, t]) => k === kind && re.test(t));
+    settings.midi = has('mt32', /CM-32L|LAPC/i) ? 'cm32l' : has('mt32', /./) ? 'mt32' : has('sc55', /mk2/i) ? 'sc55mk2' : 'sc55';
+    saveSettings();
+    fillSettings();
+    await openModule();
+}
+sound.onModule = (name, error) => {
+    const s = $('midi-status');
+    s.classList.toggle('warn', settings.midi !== 'off' && name === '');
+    s.textContent = settings.midi === 'off' ? '' : name === null ? '音源を起動しています…' : name ? `${name} が鳴る状態です。` : error ? `音源を動かせませんでした（${error}）` : 'この音源のROMがそろっていません。コントロールROMと波形ROMの両方を追加してください。';
+    if (name && running) toast(`MIDI音源：${name}`);
+};
+sound.onSlow = () => toast('音源の計算が間に合っていません。速度を下げるか、CM-32Lを試してください', 6000);
+change('midi-module', (e) => { settings.midi = e.value; }, () => openModule().catch((e) => failed('音源を起動できませんでした', e)));
+
+// ---- buttons of the sheet and the start
+
+let picking = () => {};
+$('file').onchange = async () => { const list = [...$('file').files]; $('file').value = ''; if (list.length) await picking(list); };
+$('add-files').onclick = $('add-midi').onclick = () => { picking = addFiles; $('file').click(); };
+$('blank-disk').onclick = async () => {
+    const name = prompt('空のフロッピーの名前', 'ユーザーディスク');
+    if (!name) return;
+    const bytes = new Uint8Array(688);
+    crypto.getRandomValues(bytes.subarray(17 + 1, 17 + 9));      // reserved bytes: two empty disks are two disks
+    bytes[27] = 0x20;
+    new DataView(bytes.buffer).setUint32(28, 688, true);
+    try { await addDiskFile(`${name}.d88`, bytes, 'fdd'); toast('作りました。ゲームやDOSの中でフォーマットして使います'); refresh(); } catch (e) { failed('作れませんでした', e); }
+};
+$('reset').onclick = async () => { sound.start().catch(() => {}); try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); } };
+$('undo-load').onclick = async () => {
+    const s = undo;
+    undo = null;
+    try { await putState(s); setPaused(false); play(); toast('ロードする前に戻りました'); closeSheet(); } catch (e) { failed('戻せませんでした', e); }
+};
+$('pause').onclick = () => setPaused(!paused);
+$('show-keyboard').onclick = () => showKeyboard($('keyboard').hidden);
+const root = document.documentElement;
+if (!root.requestFullscreen) $('full').hidden = true;
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
+$('boot').onclick = () => openSheet('disks');
+$('resume').onclick = () => loadState('auto', '続き');
+
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+for (const type of ['pointerup', 'keydown', 'click']) {
+    addEventListener(type, () => { if (running && !sound.running && !document.hidden) sound.start().catch((e) => failed('音を出せません', e)); }, { passive: true });
+}
+// Phones may end a page in the background at any time: write everything now.
+document.addEventListener('visibilitychange', () => {
+    last = performance.now();
+    if (document.hidden) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); if (running) { keepDisks(); autoSave(false); } sound.pause(); }
+    else if (running) sound.start().catch(() => {});
+});
+addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false); } });
+
+look();
+volumes();
+fillSettings();
+openModule().catch((e) => failed('音源を起動できませんでした', e));
+store.get('stateinfo', 'auto').then((info) => {
+    if (!info) return;
+    $('resume').hidden = false;
+    $('resume').textContent = `続きから${info.title ? `（${info.title}）` : ''}`;
+    $('boot').textContent = 'ディスクを選んで始める';
+}).catch((e) => failed('端末の保存領域を使えません。プライベートブラウズを切ってください', e));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
+wanted = new URLSearchParams(location.search).get('debug') || '';
+if (wanted) window.web98 = { get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Web98 非公式改造版</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="ブラウザで動くPC-9801 / PC-9821エミュレータ（Neko Project II の非公式改造版）">
+<meta name="theme-color" content="#17191d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Web98">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="app">
+  <section id="screen">
+    <canvas id="canvas" width="640" height="400" tabindex="0" aria-label="PC-98の画面"></canvas>
+    <div id="lamps" aria-hidden="true"><i data-lamp="1">FD1</i><i data-lamp="2">FD2</i><i data-lamp="4">HD</i></div>
+    <div id="start">
+      <h1>Web98 <small>PC-9801 / 9821</small></h1>
+      <p class="mod">Neko Project II の非公式改造版</p>
+      <button id="resume" class="primary" hidden>続きから</button>
+      <button id="boot">ディスクを選んで始める</button>
+    </div>
+    <div id="banner" hidden></div>
+    <div id="toast" role="status" hidden></div>
+  </section>
+
+  <div id="tools-left" class="tools">
+    <button data-hold="rewind">巻き戻し</button>
+    <button data-tap="quickload">ロード</button>
+    <button data-tap="disks">ディスク</button>
+  </div>
+  <div id="tools-right" class="tools">
+    <button data-hold="fast">早送り</button>
+    <button data-tap="quicksave">セーブ</button>
+    <button data-tap="menu">メニュー</button>
+  </div>
+
+  <div id="pad" class="pad" aria-label="方向パッド"><b></b><b></b></div>
+  <div id="pad-extra">
+    <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button>
+  </div>
+  <div id="pad-main"><button data-pad="b"></button><button data-pad="a"></button></div>
+  <div id="keyboard" hidden></div>
+
+  <section id="sheet" hidden aria-label="メニュー">
+    <header>
+      <nav id="tabs">
+        <button data-tab="disks">ディスク</button><button data-tab="states">セーブ</button><button data-tab="play">操作</button><button data-tab="machine">本体</button><button data-tab="midi">MIDI</button><button data-tab="about">説明</button>
+      </nav>
+      <button id="sheet-close" aria-label="閉じる">✕</button>
+    </header>
+
+    <div data-page="disks">
+      <button class="primary wide" id="add-files">ファイルを追加（ディスク・ROM・ZIP）</button>
+      <p class="hint">フロッピー（d88 88d d98 98d fdi xdf hdm tfd dup 2hd nfd dcp dcu fdd dip fim flp img bin）、ハードディスク（hdi nhd thd hdd hdn hds slh vhd）、CD-ROM（iso cue+bin ccd+img cdm+img mds+mdf nrg）に対応。CD-ROMは組になるファイルをまとめて選びます。ファイルは端末の中だけに置かれ、どこにも送信されません。</p>
+      <div id="disk-list"></div>
+      <div class="buttons"><button id="blank-disk">空のフロッピーを作る</button><button id="reset">本体をリセット</button></div>
+    </div>
+
+    <div data-page="states" hidden>
+      <div class="buttons"><button id="undo-load" hidden>ロードする前に戻る</button></div>
+      <div id="state-list"></div>
+      <p class="hint">セーブには、ディスクやHDDに書き込まれた内容も含まれます。ロードすると、その時点のディスクの内容に戻ります。</p>
+    </div>
+
+    <div data-page="play" hidden>
+      <div class="buttons"><button id="pause">一時停止</button><button id="show-keyboard">キーボードを出す</button><button id="full">全画面</button></div>
+      <label>速度 <select id="speed"></select></label>
+      <label>早送りの速さ <select id="fast-speed"></select></label>
+      <label>本体の音量 <input type="range" id="volume" min="0" max="150" step="5"></label>
+      <label>MIDIの音量 <input type="range" id="midi-volume" min="0" max="300" step="5"></label>
+      <label>マウスの速さ <input type="range" id="mouse-speed" min="25" max="300" step="5"></label>
+      <p class="hint">画面を指でなぞるとマウスが動きます。軽くたたくと左ボタン、2本指でたたくと右ボタン、たたいてすぐなぞるとドラッグです。</p>
+      <label><input type="checkbox" id="show-pad"> 画面のゲームパッドを出す</label>
+      <label><input type="checkbox" id="smooth"> 画面をなめらかに拡大する</label>
+      <h2>画面のゲームパッド</h2>
+      <div id="touch-settings"></div>
+      <h2>コントローラー</h2>
+      <p id="controller-name" class="hint"></p>
+      <div id="controller-settings"></div>
+    </div>
+
+    <div data-page="machine" hidden>
+      <p id="game-line" class="hint"></p>
+      <p class="hint">変更すると本体が再起動します。先にセーブしてください。</p>
+      <label>機種のめやす <select id="preset"></select></label>
+      <label>CPU <select id="cpu"></select></label>
+      <label>クロック <select id="clock"></select></label>
+      <label id="mhz-row" hidden>クロック（MHz） <input type="number" id="mhz" inputmode="decimal" step="any"></label>
+      <label>拡張メモリ <select id="memory"><option value="0">なし</option><option value="1">1 MB</option><option value="3">3 MB</option><option value="7">7 MB</option><option value="13">13 MB</option></select></label>
+      <label>音源ボード <select id="board"></select></label>
+      <label>GDCクロック <select id="gdc"><option value="25">2.5 MHz（標準）</option><option value="5">5 MHz</option></select></label>
+      <label>エミュレータ <select id="emulator"><option value="np2">自動（ネコ2を優先）</option><option value="kai">ネコ2kai</option></select></label>
+      <p id="core-line" class="hint"></p>
+      <p class="hint">画面の乱れるゲーム（ドラゴンバスターなど）は「自動」のままで。386以上のCPU、Sound Blaster 16など一部のボード、一部のディスク形式、CD-ROMを使うと、自動でネコ2kaiに切り替わります。音楽が途中で切れたり速すぎたりするゲームは、クロックを下げてください。</p>
+      <div class="buttons"><button id="game-reset" hidden>このゲームを標準の設定に戻す</button></div>
+      <h2>本体のROM（任意）</h2>
+      <p class="hint">なくても動きます。実機のfont.rom、bios.rom、sound.rom、リズム音（2608_bd.wavなど）を追加すると、それを使います。</p>
+      <div id="rom-list"></div>
+    </div>
+
+    <div data-page="midi" hidden>
+      <label>MIDI音源 <select id="midi-module"><option value="off">使わない</option><option value="cm32l">CM-32L</option><option value="mt32">MT-32</option><option value="sc55mk2">SC-55mkII</option><option value="sc55">SC-55</option></select></label>
+      <p id="midi-status" class="hint"></p>
+      <button class="wide" id="add-midi">音源のROMを追加</button>
+      <div id="midi-list"></div>
+      <p class="hint">お手持ちの音源のROMを使います。名前は CM32L_CONTROL.ROM、CM32L_PCM.ROM、sc55_rom1.bin、rom1.bin など。まとめて選ぶか、ZIPでも追加できます。</p>
+      <p class="hint">ゲーム側の音楽の設定も、MIDI（MPU-PC98II、MT-32、GSなど）に切り替えてください。</p>
+    </div>
+
+    <div data-page="about" hidden>
+      <h2>はじめに</h2>
+      <ol>
+        <li>「ディスク」でゲームのイメージを追加します。</li>
+        <li>FD1（またはHD1）を押すと、ディスクが入って起動します。</li>
+        <li>ホーム画面に追加すると、アプリのように全画面で使えます。</li>
+      </ol>
+      <p>ゲーム内のセーブは自動で端末に残ります。Safariの履歴とWebサイトデータを消すと、入れたファイルとセーブも消えます。大事なディスクは「ディスク」の「書き出す」で保存してください。</p>
+      <p>ゲーム、BIOS、音源のROMは入っていません。ご自分が持っているものだけを使ってください。</p>
+      <h2>クレジット</h2>
+      <p>これは <b>Neko Project II</b> をもとにした非公式の改造版です。原作者の方々とは関係がなく、不具合を原作者へ問い合わせないでください。</p>
+      <ul>
+        <li>Neko Project II：© NP2 developer team（<a href="licenses/NP2-BSD.txt">3条項BSD</a>）</li>
+        <li><a href="https://github.com/AZO234/NP2kai" target="_blank" rel="noopener">Neko Project II kai</a>：© AZO氏ほか（<a href="licenses/NP2kai.txt">MIT / 3条項BSD</a>）</li>
+        <li>kaiに含まれるもの：ymfm © Aaron Giles（3条項BSD）、Berkeley SoftFloat © John R. Hauser（3条項BSD）（<a href="licenses/NP2kai.txt">全文</a>）</li>
+        <li><a href="https://github.com/irori/np2-wasm" target="_blank" rel="noopener">np2-wasm</a>：irori氏によるWebAssembly版（同上）</li>
+        <li>MT-32 / CM-32L：<a href="https://github.com/munt/munt" target="_blank" rel="noopener">Munt（mt32emu）</a> © Dean Beeler, Jerome Fisher, Sergey V. Mikayev（<a href="licenses/Munt-LGPL.txt">LGPL 2.1以降</a>）</li>
+        <li>SC-55：<a href="https://github.com/nukeykt/Nuked-SC55" target="_blank" rel="noopener">Nuked-SC55</a> © nukeykt、<a href="https://github.com/jcmoyer/Nuked-SC55" target="_blank" rel="noopener">J.C. Moyer氏の派生版</a>（<a href="licenses/Nuked-SC55-GPL.txt">GPL 2以降</a>）</li>
+        <li>文字：東雲フォント（<a href="licenses/README.md">パブリックドメイン</a>）</li>
+        <li>ゲームパッドとローマ字入力の処理：<a href="https://github.com/7032JP/WebM7" target="_blank" rel="noopener">WebM7</a> の非公式改造版から（<a href="licenses/WebM7-MIT.txt">MIT</a>）</li>
+      </ul>
+      <p>改造した部分を含むソースコードと作り方は <a href="https://github.com/rei8619/WebM7/tree/webm7-plus/pc98" target="_blank" rel="noopener">GitHub</a> にあります。PC-9801、MT-32、SC-55などは各社の商標です。</p>
+      <p id="storage" class="hint"></p>
+    </div>
+  </section>
+  <input type="file" id="file" multiple hidden>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

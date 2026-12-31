@@ -1,0 +1,12 @@
+{
+  "name": "Web98 非公式改造版",
+  "short_name": "Web98",
+  "description": "ブラウザで動くPC-9801エミュレータ（Neko Project II の非公式改造版）",
+  "lang": "ja", "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any",
+  "background_color": "#17191d", "theme_color": "#17191d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
