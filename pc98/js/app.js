@@ -13,7 +13,7 @@ const el = (tag, text = '', props = {}) => Object.assign(document.createElement(
 
 // ---- settings
 
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
     midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches,
@@ -814,7 +814,7 @@ async function showFiles(box, which) {
 
 function option(select, list) { select.replaceChildren(...list.map(([value, text]) => el('option', text, { value }))); }
 option($('speed'), SPEEDS.map((s) => [s, `${s}倍`]));
-option($('fast-speed'), [2, 3, 4, 6, 8].map((s) => [s, `${s}倍`]));
+option($('fast-speed'), [1.5, 2, 2.5, 3, 4, 6, 8].map((s) => [s, `${s}倍`]));
 option($('cpu'), CPUS);
 option($('board'), BOARDS.map(([id, name]) => [id, name]));
 option($('clock'), [...CLOCKS, ['free', '数字で決める…']]);
