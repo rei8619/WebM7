@@ -407,11 +407,10 @@
         <div id="mobileBar">
             <button id="mobileMenuBtn" title="Menu">&#9776;</button>
             <button id="mobileKbdBtn" title="Keyboard">&#9000;</button>
-            <label class="mobile-power-switch" title="Power On / Off">
-                <input type="checkbox" id="mobilePowerToggle">
-                <span class="mps-label">OFF</span>
+            <label class="mobile-power-switch" title="電源を入れる / 切る">
+                <input type="checkbox" id="mobilePowerToggle" role="switch" aria-label="電源">
                 <span class="mps-track"><span class="mps-knob"></span></span>
-                <span class="mps-label">ON</span>
+                <span class="mps-text">電源 <b class="mps-off">切</b><b class="mps-on">入</b></span>
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
             <button id="mobilePadBtn" title="ゲームパッド" aria-label="ゲームパッド">&#127918;</button>
@@ -1198,7 +1197,7 @@
         <p><img class="help-figure" src="docs/images/ui_flow.svg" alt="操作の流れ。ROM の供給元を選び、ドライブをクリックしてディスクを入れ、起動モードを選び、電源を入れる"></p>
         <p><img class="help-figure" src="docs/images/ui_front_panel.svg" alt="ハードウェアパネルとステータスバーの各部。電源、リセット、起動モード、ドライブ、イジェクト、ステータスバー"></p>
         <ol>
-        <li>画面上部の<strong>機種タブ</strong>で機種を選択（FM-7 / FM-77 / FM77AV 〜 FM77AV40EX）</li>
+        <li>画面上部の<strong>機種タブ</strong>で機種を選択（FM-7 / FM-77 / FM77AV 〜 FM77AV40EX）。電源が入っているときに押すと、電源を切って切り替えるかを確かめます</li>
         <li><strong>Boot Mode</strong>（BASIC / DOS）を機種別ハードウェアパネルで選択。FM-7（FM-7 / FM-NEW7 スキン）は画面下の背面パネル右端の DIP スイッチ（BOOT）、FM-77 は前面ボタン列の BASIC ボタン（押し込み = BASIC）、FM77AV 系は下部帯の BASIC / DOS ボタンです</li>
         <li>ハードウェアパネルの<strong>電源スイッチ</strong>で起動（もう一度押すと停止。画面下の Pause で一時停止・Resume で再開）</li>
         </ol>
@@ -1415,6 +1414,17 @@ SOFTWARE.</pre>
         <div style="text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid #2a2a4a;">
             <button id="creditsCloseBottom" style="padding:10px 48px;font-size:1.1em;font-weight:bold;background:linear-gradient(180deg,#e8c840,#c8a020);color:#1a1a2e;border:none;border-radius:6px;cursor:pointer;font-family:inherit;letter-spacing:0.05em;">閉じる</button>
         </div>
+    </div>
+</div>
+
+<!-- 電源が入ったまま機種タブを押したとき -->
+<div class="modal-overlay" id="switchModal" role="dialog" aria-modal="true" aria-labelledby="switchTitle">
+    <div class="modal-content switch-box">
+        <h1 id="switchTitle"></h1>
+        <p>電源を切ると機種を変えられます。</p>
+        <p class="md-warn">いま動いているゲームやプログラムの途中の内容は消えます。残したいときは、先に「セーブ」で保存してください。</p>
+        <button type="button" id="switchGo" class="switch-go">電源を切って切り替える</button>
+        <button type="button" id="switchCancel">やめる</button>
     </div>
 </div>
 
@@ -4847,6 +4857,8 @@ function setEmuState(state) {
             stateValEl.style.color = '#cccc00';
             break;
     }
+    // checked の書き換えでは change が起きないので、スマホ用のスイッチもここで揃える
+    document.getElementById('mobilePowerToggle').checked = powerToggle.checked;
     updatePowerReadiness();
     if (dbgUiReady) dbgRefresh();
 }
@@ -7882,6 +7894,10 @@ document.getElementById('copyrightYear').textContent =
         mainPowerToggle.addEventListener('change', () => {
             mPowerToggle.checked = mainPowerToggle.checked;
         });
+        // ROM が足りず電源が入らなかったときは、案内を閉じた時点で「切」に戻す
+        document.getElementById('romMissingModal').addEventListener('click', () => {
+            mPowerToggle.checked = mainPowerToggle.checked;
+        });
     }
     // Pause/Resume: a click is forwarded to the main pause button. The label
     // follows the emulator state, not the main button's text.
@@ -8130,11 +8146,31 @@ function uiOnMachineChanged(machine) {
     if (tabs) {
         tabs.addEventListener('click', (e) => {
             const tab = e.target.closest('.machine-tab');
-            if (!tab || machineTypeSelect.disabled) return;
-            if (machineTypeSelect.value === tab.dataset.machine) return;
+            if (!tab || machineTypeSelect.value === tab.dataset.machine) return;
+            if (machineTypeSelect.disabled) {
+                wanted = tab;
+                document.getElementById('switchTitle').textContent = `${tab.textContent} に切り替えますか？`;
+                switchModal.classList.add('open');
+                return;
+            }
+            chooseMachine(tab);
+        });
+        const switchModal = document.getElementById('switchModal');
+        let wanted = null;
+        const chooseMachine = (tab) => {
             machineTypeSelect.value = tab.dataset.machine;
             // 既存の change ハンドラ（機種適用・ROM 再選択・保存）へ委譲
             machineTypeSelect.dispatchEvent(new Event('change'));
+        };
+        const closeSwitch = () => switchModal.classList.remove('open');
+        document.getElementById('switchCancel').addEventListener('click', closeSwitch);
+        switchModal.addEventListener('click', (e) => { if (e.target === switchModal) closeSwitch(); });
+        document.getElementById('switchGo').addEventListener('click', () => {
+            closeSwitch();
+            if (powerToggle.checked) powerToggle.click();
+            if (machineTypeSelect.disabled) return;
+            chooseMachine(wanted);
+            say(`${wanted.textContent} に切り替えました。電源を入れると始まります`, 5000);
         });
         // 実行中ロック時はタブも無効表示（select の disabled をミラー）
         new MutationObserver(() => {
