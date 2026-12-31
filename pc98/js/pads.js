@@ -31,7 +31,7 @@ const pfs = Array.from({ length: 10 }, (_, i) => [`key:F${i + 1}`, `F${i + 1}`])
 export const PAD_ACTIONS = [
     ['機能', [
         ['cmd:rewind', '巻き戻し（押す間）'], ['cmd:quicksave', 'クイックセーブ'], ['cmd:quickload', 'クイックロード'],
-        ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speednormal', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'], ['cmd:pause', '一時停止'],
+        ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speednormal', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'], ['cmd:rapid', '連射の入・切'], ['cmd:pause', '一時停止'],
         ['cmd:disks', 'ディスクを開く'], ['cmd:keyboard', 'キーボードを開く・閉じる'],
     ]],
     ['ゲーム操作', [
@@ -47,6 +47,11 @@ export const PAD_ACTIONS = [
     ]],
     ['その他', [['', '割り当てなし']]],
 ];
+
+// Rapid fire: frames of the machine that a button stays down, and then up.
+export const RAPID = [[0, '連射なし'], [6, '遅い'], [4, '普通'], [2, '速い']];
+/** Only what the game itself reads can be fired rapidly, and not the STOP key. */
+export const canRapid = (action) => /^(key|joy|both|mouse):/.test(action) && action !== 'key:Pause';
 
 /** Label of an action, for a button face. */
 export function actionLabel(action) {
@@ -69,7 +74,8 @@ export class PadOutput {
         this.settings = { directions: 'both', buttons: {} };
         this._bits = 0;
         this._dirKey = null;
-        this._held = new Map();     // button -> action being held
+        this._held = new Map();     // button -> { action, every, down, count } being held
+        this.rapid = true;          // the switch for all rapid buttons
     }
 
     configure(settings) {
@@ -92,7 +98,8 @@ export class PadOutput {
     _updateLines() {
         const mode = this.settings.directions;
         let low = (mode === 'joystick' || mode === 'both') ? this._bits : 0;
-        for (const action of this._held.values()) {
+        for (const { action, down } of this._held.values()) {
+            if (!down) continue;
             const [kind, a, b] = action.split(':');
             const trigger = kind === 'joy' ? a : kind === 'both' ? b : null;
             if (trigger) low |= trigger === '1' ? 16 : 32;
@@ -119,10 +126,33 @@ export class PadOutput {
     setButton(name, on) {
         if (on === this._held.has(name)) return;
         // A button lets go of what it pressed, even after a new assignment.
-        const action = on ? this.settings.buttons[name] || '' : this._held.get(name);
-        if (on) this._held.set(name, action); else this._held.delete(name);
+        if (on) {
+            const action = this.settings.buttons[name] || '';
+            const held = { action, every: canRapid(action) ? (this.settings.rapid || {})[name] || 0 : 0, down: false, count: 0 };
+            this._held.set(name, held);
+            this._act(held, true);
+        } else {
+            const held = this._held.get(name);
+            this._held.delete(name);
+            if (held.down) this._act(held, false);
+        }
+    }
+
+    /** Rapid fire goes by the time of the machine: call it after every frame. */
+    frame() {
+        for (const held of this._held.values()) {
+            if (!held.every) continue;
+            if (!this.rapid) { if (!held.down) this._act(held, true); held.count = 0; continue; }
+            if (++held.count < held.every) continue;
+            held.count = 0;
+            this._act(held, !held.down);
+        }
+    }
+
+    _act(held, on) {
+        held.down = on;
         this._updateLines();
-        const [kind, arg] = action.split(':');
+        const [kind, arg] = held.action.split(':');
         if (kind === 'key' || kind === 'both') this._key(arg, on);
         else if (kind === 'mouse') this._mouseButton(+arg, on);
         else if (kind === 'cmd') this._command(arg, on, this);

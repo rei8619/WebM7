@@ -46,7 +46,7 @@
   <div id="pad-extra">
     <button data-pad="s1"></button><button data-pad="s2"></button><button data-pad="s3"></button><button data-pad="s4"></button>
   </div>
-  <div id="pad-main"><button data-pad="b"></button><button data-pad="a"></button></div>
+  <div id="pad-main"><button id="rapid-tap" data-tap="rapid"></button><button data-pad="b"></button><button data-pad="a"></button></div>
   <div id="keyboard" hidden></div>
 
   <section id="sheet" hidden aria-label="メニュー">
@@ -88,6 +88,8 @@
       <p class="hint">画面を指でなぞるとマウスが動きます。軽くたたくと左ボタン、2本指でたたくと右ボタン、たたいてすぐなぞるとドラッグです。</p>
       <label><input type="checkbox" id="show-pad"> 画面のゲームパッドを出す</label>
       <label><input type="checkbox" id="smooth"> 画面をなめらかに拡大する</label>
+      <label><input type="checkbox" id="rapid"> 連射を使う</label>
+      <p class="hint">下の割り当てで、ボタンごとに連射の速さを選べます。押している間、自動で連打します。</p>
       <h2>画面のゲームパッド</h2>
       <div id="touch-settings"></div>
       <h2>コントローラー</h2>

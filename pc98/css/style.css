@@ -49,6 +49,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #pad::after { transform: translate(var(--x, 0), var(--y, 0)); }
 #pad-main { grid-area: main; place-self: center; position: relative; width: min(46vw, 200px); aspect-ratio: 1.1; }
 #pad-main button { position: absolute; width: 48%; aspect-ratio: 1; border-radius: 50%; padding: 4px; font-size: 12px; line-height: 1.25; overflow: hidden; }
+#pad-main #rapid-tap { left: 2%; top: 0; width: 44%; aspect-ratio: auto; min-height: 34px; padding: 2px; border-radius: 8px; white-space: nowrap; }
+#rapid-tap[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #10180c; font-weight: 600; }
 #pad-main [data-pad="a"] { right: 2%; top: 6%; } #pad-main [data-pad="b"] { left: 2%; bottom: 4%; }
 #pad-extra { grid-area: extra; display: flex; gap: 6px; padding: 0 8px; }
 #pad-extra button { flex: 1 1 0; min-width: 0; padding: 2px; font-size: 12px; touch-action: none; overflow: hidden; }
@@ -100,6 +102,7 @@ body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pa
 .state .shot { aspect-ratio: 1.6; background: #000 center / contain no-repeat; display: grid; place-items: center; color: var(--dim); font-size: 13px; }
 .state p { margin: 0; padding: 4px 8px; font-size: 12px; line-height: 1.35; min-height: 40px; overflow-wrap: anywhere; }
 .state .buttons { margin: 0; gap: 0; flex-wrap: nowrap; } .state .buttons button { flex: 1; border-width: 1px 0 0; border-radius: 0; padding: 4px; font-size: 14px; } .state .buttons button + button { border-left-width: 1px; }
+.assign span { flex: 1; } .assign select:has(+ .rapid) { width: 49%; max-width: none; } .assign select.rapid { flex: 0 0 auto; width: 6.2em; } .assign select:disabled { opacity: .35; }
 .assign.wait span { color: var(--accent); }
 
 /* Lying on its side: the hands left and right, the picture between them. */

@@ -2,7 +2,7 @@
 import { Machine, Rewind, STATE_VERSION } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
-import { PadOutput, PAD_ACTIONS, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
+import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai } from './config.js';
 import { takeCds } from './cd.js';
 import * as store from './store.js';
@@ -17,7 +17,7 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
     midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches,
-    touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
+    rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 const saveSettings = () => { try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
@@ -196,6 +196,8 @@ function loop(now) {
             const lastOne = owed < one || late;
             machine.frame(lastOne);
             keys.frame();
+            touchOut.frame();
+            controllerOut.frame();
             sound.frame(machine.pcm, machine.midi, speed);
             sinceRewind += one / speed;
             clickEnds();
@@ -594,6 +596,17 @@ function command(name, on, source) {
     else if (name === 'menu') toggleSheet(sheetPage || 'play');
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
     else if (name === 'pause') setPaused(!paused);
+    else if (name === 'rapid') {
+        if (rapidButtons()) { setRapid(!settings.rapid); toast(`連射 ${settings.rapid ? '入' : '切'}`); return; }
+        // Nothing to fire yet: start with the A button of the pad in use.
+        const [which, id, out] = source === controllerOut ? ['controller', 0, controllerOut] : ['touch', 'a', touchOut];
+        if (!canRapid(settings[which].buttons[id] || '')) { toast('設定で、連射にするボタンを選んでください'); return; }
+        settings[which] = { ...settings[which], rapid: { ...settings[which].rapid, [id]: 4 } };
+        out.configure(settings[which]);
+        setRapid(true);
+        assignTouch(); controllerRows();
+        toast('連射 入（Aボタン）');
+    }
     else if (name.startsWith('speed')) {
         const at = SPEEDS.indexOf(settings.speed), end = SPEEDS.length - 1;
         settings.speed = { speed: SPEEDS[(at + 1) % SPEEDS.length], speedup: SPEEDS[Math.min(at + 1, end)], speeddown: SPEEDS[Math.max(at - 1, 0)], speednormal: 1 }[name];
@@ -607,6 +620,15 @@ const controllerOut = new PadOutput(keys, joystick(1), command, mouseButton);
 const controller = new Controller(controllerOut);
 touchOut.configure(settings.touch);
 controllerOut.configure(settings.controller);
+const rapidButtons = () => [settings.touch, settings.controller].some((s) => Object.entries(s.rapid || {}).some(([id, n]) => n && canRapid(s.buttons[id] || '')));
+function setRapid(on) {
+    settings.rapid = touchOut.rapid = controllerOut.rapid = $('rapid').checked = on;
+    $('rapid-tap').textContent = `連射 ${on && rapidButtons() ? '入' : '切'}`;
+    $('rapid-tap').setAttribute('aria-pressed', on && rapidButtons());
+    saveSettings();
+}
+setRapid(settings.rapid);
+$('rapid').onchange = () => setRapid($('rapid').checked);
 const padButtons = Object.fromEntries(TOUCH_BUTTONS.map(([id]) => [id, document.querySelector(`[data-pad="${id}"]`)]));
 wireTouchPad(touchOut, $('pad'), padButtons);
 for (const b of document.querySelectorAll('[data-hold]')) {
@@ -887,7 +909,7 @@ function padLabels() {
 }
 function assignments(box, which, buttons, defaults, output) {
     const rows = [];
-    const apply = () => { output.configure(settings[which]); saveSettings(); padLabels(); };
+    const apply = () => { output.configure(settings[which]); setRapid(settings.rapid); padLabels(); };
     const pick = (label, value, groups, set) => {
         const l = el('label', '', { className: 'assign' });
         const s = el('select');
@@ -900,12 +922,22 @@ function assignments(box, which, buttons, defaults, output) {
     };
     const now = settings[which];
     pick('方向', now.directions, [['方向', PAD_DIRECTIONS]], (v) => { settings[which] = { ...settings[which], directions: v }; });
-    const byButton = new Map(buttons.map(([id, name]) => [id, pick(name, now.buttons[id] || '', PAD_ACTIONS, (v) => { settings[which] = { ...settings[which], buttons: { ...settings[which].buttons, [id]: v } }; })]));
+    const byButton = new Map(buttons.map(([id, name]) => {
+        const l = pick(name, now.buttons[id] || '', PAD_ACTIONS, (v) => { settings[which] = { ...settings[which], buttons: { ...settings[which].buttons, [id]: v } }; r.disabled = !canRapid(v); });
+        const r = el('select', '', { className: 'rapid', ariaLabel: `${name}の連射` });
+        r.append(...RAPID.map(([v, t]) => el('option', t, { value: v })));
+        r.value = (now.rapid || {})[id] || 0;
+        r.disabled = !canRapid(now.buttons[id] || '');
+        r.onchange = () => { settings[which] = { ...settings[which], rapid: { ...settings[which].rapid, [id]: +r.value } }; apply(); };
+        l.append(r);
+        return [id, l];
+    }));
     const reset = button('最初の割り当てに戻す', () => { settings[which] = defaults; apply(); assignments(box, which, buttons, defaults, output); });
     $(box).replaceChildren(...rows, reset);
     return byButton;
 }
-assignments('touch-settings', 'touch', TOUCH_BUTTONS.map(([id, name]) => [id, id.startsWith('s') ? `小ボタン${name}` : `${name}ボタン`]), TOUCH_DEFAULTS, touchOut);
+const assignTouch = () => assignments('touch-settings', 'touch', TOUCH_BUTTONS.map(([id, name]) => [id, id.startsWith('s') ? `小ボタン${name}` : `${name}ボタン`]), TOUCH_DEFAULTS, touchOut);
+assignTouch();
 const controllerRows = () => assignments('controller-settings', 'controller', CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, controllerOut);
 controllerRows();
 controller.onChange = () => {
