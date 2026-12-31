@@ -4,6 +4,7 @@ import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
+import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
@@ -17,7 +18,7 @@ const el = (tag, text = '', props = {}) => Object.assign(document.createElement(
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
-    midi: 'off', volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {},
+    midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {},
     rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
@@ -104,6 +105,9 @@ async function findGame(known) {
     const mode = game && settings.controls[game.plain || game.id];
     if (mode !== undefined && mode !== null) { setMode(mode); look(); }
 }
+/** Volume of each source for the machine, with what the game's own settings say */
+const mixNow = () => SOURCES.map(([key]) => ({ ...MIX_DEFAULTS, ...options.mix })[key]);
+const applyMix = () => { if (machine) machine.setMix(mixNow()); };
 /** The user chose something: remember it for this game, or for all when there is no disk. */
 function setOptions(change) {
     options = { ...options, ...change };
@@ -139,6 +143,7 @@ async function machineFor(config) {
     m.setup = config;
     m.stamp = fileStamp;
     m.onDiskChange = diskChanged;
+    m.setMix(mixNow());
     machine = m;
     keys.machine = m;
     played = undefined;
@@ -194,6 +199,7 @@ async function boot(help = false) {
     const opening = await knownOpening();
     await sound.ready();
     sound.machineReset();
+    applyMix();
     m.reset(openingOf(options, opening));
     played = game;
     playedBefore = stateGame(game);
@@ -261,9 +267,12 @@ async function describe() {
     const c = machine ? machine.setup.core : coreFor(options, await filesInDrives());
     parts.push({ np2: 'ネコ2', np2kai: 'ネコ2kai', np21kai: 'ネコ2kai(386)' }[c], `${options.cpu.toUpperCase()} ${options.mhz}MHz`, `BIOS：${roms.has('bios.rom') ? '実機' : '内蔵'}`,
         `音源：${(BOARDS.find(([v]) => v === options.board) || [, '?'])[1]}${options.board ? `・ROM${options.soundRom === false ? 'なし' : [...roms].some((r) => /^sound/.test(r)) ? 'あり' : '内蔵'}` : ''}`);
+    if (options.engine === 'fmgen') parts.push('fmgen');
+    if (Object.keys(options.sound || {}).length) parts.push('ボードの設定を変更');
     if (options.quickload) parts.push('高速読み込み');
     if (settings.midi !== 'off') parts.push(`MIDI：${settings.midi}`);
     parts.push(`音の出口：${!sound.context ? 'まだ' : silent || !sound.running ? '停止' : '動作中'}`);
+    if (paceText()) parts.push(paceText());
     return parts.join('／');
 }
 const TROUBLE = [
@@ -339,6 +348,20 @@ function play() {
     requestAnimationFrame(loop);
 }
 let silent = false;             // the phone plays nothing of this page
+/** Of the last 10 to 20 seconds: does this device keep up? made / asked, and how often the sound broke. */
+let pace = null, paceBefore = null;
+function keepPace(asked, made, work) {
+    if (!pace || pace.asked > 10) { paceBefore = pace; pace = { asked: 0, made: 0, work: 0, dry: sound.dry }; }
+    pace.asked += asked;
+    pace.made += made;
+    pace.work = Math.max(pace.work, work);
+}
+function paceText() {
+    if (!pace) return '';
+    const p = paceBefore || pace, asked = pace.asked + (paceBefore ? p.asked : 0), made = pace.made + (paceBefore ? p.made : 0);
+    if (asked < 2) return '';
+    return `速さ${Math.round(made / asked * 100)}%・音切れ${Math.max(0, sound.dry - p.dry)}回・処理は最大${Math.round(Math.max(p.work, pace.work))}ms`;
+}
 function loop(now) {
     if (!running || !machine) { running = false; return; }
     requestAnimationFrame(loop);
@@ -353,6 +376,7 @@ function loop(now) {
         keys.tick(now, speed);
         owed += dt * speed * (1 + sound.correction);
         const begin = performance.now();
+        let made = 0;
         while (owed >= one) {
             owed -= one;
             const late = performance.now() - begin > 30;
@@ -365,11 +389,13 @@ function loop(now) {
             controllerOut.frame();
             sound.frame(machine.pcm, machine.midi, speed);
             sinceRewind += one / speed;
+            made += one;
             clickEnds();
             if (late) { owed = 0; break; }
         }
         draw();
         if (sinceRewind >= 0.25) { sinceRewind = 0; rewind.push(sound.midi.take()); }
+        if (loading <= 0) keepPace(dt * speed, made, performance.now() - begin);
         showLamps();
         if (machine.poweredOff()) { toast('ゲームが電源を切りました'); setPaused(true); }
     } catch (e) {
@@ -783,7 +809,9 @@ async function putState(s) {
     played = game;
     playedBefore = stateGame(game);
     since = 0;
-    options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload };
+    // what is not part of the machine stays as it is chosen now
+    options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload, opening: options.opening, mix: options.mix };
+    applyMix();
     saveSettings();
     rewind.clear();
     diskChanged();
@@ -1210,6 +1238,7 @@ function fillSettings() {
     $('sound-rom').checked = options.soundRom !== false;
     $('sound-rom').disabled = !options.board;
     $('setup-line').hidden = !options.dip;
+    fillSound();
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
 change('speed', (e) => { settings.speed = +e.value; }, banner);
@@ -1302,6 +1331,68 @@ padLabels();
 
 // ---- MIDI module
 
+// ---- the page of the sound
+
+/** A slider with its number: [the row, (value) => show it] */
+function slider(label, max, usual, take) {
+    const row = document.createElement('label'), input = document.createElement('input'), out = document.createElement('output');
+    Object.assign(input, { type: 'range', min: 0, max, step: 5 });
+    row.append(label, ' ', input, out);
+    const show = (v) => { input.value = v; out.textContent = v; out.classList.toggle('changed', +v !== usual); };
+    input.oninput = () => { show(input.value); take(+input.value); };
+    return [row, show];
+}
+const choice = (label, choices, value, take) => {
+    const row = document.createElement('label'), list = document.createElement('select');
+    for (const [v, text] of choices) list.append(new Option(text, v));
+    list.value = String(value);
+    list.onchange = () => take(+list.value);
+    row.append(label, ' ', list);
+    return row;
+};
+const mixRows = SOURCES.map(([key, label, usual]) => {
+    const [row, show] = slider(label, key === 'drive' ? 100 : 200, usual, (v) => { setOptions({ mix: { ...options.mix, [key]: v } }); applyMix(); });
+    $('mix').append(row);
+    return [key, usual, row, show];
+});
+const MIDI_USUAL = { reverb: 100, chorus: 100, analog: 2, dac: 0, swap: 0 }, QUALITY_USUAL = { buffer: 2600, cut: 0, width: 1 };
+const setMidi = (o) => { settings.midiOptions = { ...settings.midiOptions, ...o }; saveSettings(); sound.setModuleOptions({ ...MIDI_USUAL, ...settings.midiOptions }); };
+const setQuality = (o) => { settings.quality = { ...settings.quality, ...o }; saveSettings(); const { buffer, ...tone } = { ...QUALITY_USUAL, ...settings.quality }; sound.setQuality(buffer, tone); };
+const midiRows = [['reverb', 'リバーブ（響き）'], ['chorus', 'コーラス（SC-55）']].map(([key, label]) => {
+    const [row, show] = slider(label, 200, 100, (v) => setMidi({ [key]: v }));
+    $('midi-mix').append(row);
+    return [key, row, show];
+});
+let fillTurn = 0;
+async function fillSound() {
+    const turn = ++fillTurn, core = coreFor(options, await filesInDrives());
+    if (turn !== fillTurn) return;
+    for (const [key, usual, row, show] of mixRows) { show((options.mix || {})[key] ?? usual); if (key === 'cd') row.hidden = core !== 'np21kai'; }
+    $('engine').value = options.engine || 'np2';
+    const board = BOARDS.find(([v]) => v === options.board);
+    $('sound-line').textContent = `音源ボード：${board ? board[1] : '?'}（「本体」で選べます）`;
+    $('board-fields').replaceChildren(...fieldsOf(options.board, core).map((f) => choice(f.label, f.choices.map(([v, text]) => [v, v === (f.usual & f.mask) ? `${text}（標準）` : text]), valueOf(f, options.sound), (v) => {
+        const set = { ...options.sound, [f.id]: v };
+        if (v === (f.usual & f.mask)) delete set[f.id];
+        again({ sound: set });
+    })));
+    const midi = { ...MIDI_USUAL, ...settings.midiOptions }, quality = { ...QUALITY_USUAL, ...settings.quality };
+    for (const [key, , show] of midiRows) show(midi[key]);
+    $('munt-analog').value = midi.analog; $('munt-dac').value = midi.dac; $('munt-swap').checked = !!midi.swap;
+    $('buffer').value = quality.buffer; $('lowpass').value = quality.cut; $('width').value = quality.width;
+}
+$('mix-reset').onclick = () => { setOptions({ mix: undefined }); applyMix(); fillSound(); };
+$('engine').onchange = () => again({ engine: $('engine').value === 'fmgen' ? 'fmgen' : undefined });
+$('fields-reset').onclick = () => { if (Object.keys(options.sound || {}).length) again({ sound: undefined }); };
+$('munt-analog').onchange = () => setMidi({ analog: +$('munt-analog').value });
+$('munt-dac').onchange = () => setMidi({ dac: +$('munt-dac').value });
+$('munt-swap').onchange = () => setMidi({ swap: $('munt-swap').checked ? 1 : 0 });
+$('midi-reset').onclick = () => { setMidi(MIDI_USUAL); fillSound(); };
+$('buffer').onchange = () => setQuality({ buffer: +$('buffer').value });
+$('lowpass').onchange = () => setQuality({ cut: +$('lowpass').value });
+$('width').onchange = () => setQuality({ width: +$('width').value });
+$('quality-reset').onclick = () => { setQuality(QUALITY_USUAL); fillSound(); };
+
 const MODULES = { cm32l: ['mt32', 2], mt32: ['mt32', 1], sc55mk2: ['sc55', 2], sc55: ['sc55', 1] };
 async function openModule() {
     const choice = MODULES[settings.midi];
@@ -1371,6 +1462,8 @@ addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false)
 
 look();
 volumes();
+setMidi({});
+setQuality({});
 fillSettings();
 openModule().catch((e) => failed('音源を起動できませんでした', e));
 store.get('files', 'folder').then((f) => { if (f) folder = f.handle; }).catch(() => {});

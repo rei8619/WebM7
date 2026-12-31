@@ -126,6 +126,11 @@ export class Machine {
      * opening: { seconds, hold } or null. From the first note on, the CPU waits for a part of the
      * time (hold / 65536) until the seconds are over: for tunes that a fast machine cuts short.
      */
+    /** Percent for each source, in the order of SOURCES in soundset.js. It works at once and is no part of a state. */
+    setMix(percents) {
+        percents.forEach((v, i) => this.mod._w98_volume(i, v));
+        this.mod._w98_volumes();
+    }
     reset(opening = null) {
         this._openingEnds();
         this.held.clear();

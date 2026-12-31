@@ -51,9 +51,17 @@ static void images(std::vector<const ROMImage *> &list) {
 		}
 	}
 }
+// What the user chose. 0: reverb in percent, 1: DAC input mode, 2: analog output mode, 3: left and right changed over
+static int option[4] = {100, 0, 2, 0};
+static void apply() {
+	synth->setReverbOutputGain(option[0] / 100.f);
+	synth->setDACInputMode((DACInputMode)option[1]);
+	synth->setReversedStereoEnabled(option[3] != 0);
+}
 static bool openWith(const ROMImage *c, const ROMImage *p) {
 	synth = new Synth();
-	if (synth->open(*c, *p, SampleRateConverter::getBestAnalogOutputMode(RATE))) {
+	if (synth->open(*c, *p, (AnalogOutputMode)option[2])) {
+		apply();
 		synth->setMIDIDelayMode(MIDIDelayMode_IMMEDIATE);
 		converter = new SampleRateConverter(*synth, RATE, SamplerateConversionQuality_FAST);
 		parser = new DefaultMidiStreamParser(*synth, 32768);
@@ -98,6 +106,14 @@ API void synth_reset() {
 	synth->close();
 	delete synth;
 	openWith(control, pcm);
+}
+
+API void synth_option(int which, int value) {
+	if (which < 0 || which > 3 || option[which] == value) return;
+	option[which] = value;
+	if (!synth) return;
+	if (which == 2) synth_reset();
+	else apply();
 }
 
 #ifdef W98_FAKE_ROMS

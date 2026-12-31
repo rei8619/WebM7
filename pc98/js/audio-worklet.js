@@ -10,7 +10,11 @@ class Player extends AudioWorkletProcessor {
         this.target = 2600;
         this.gain = [1, 1];
         this.last = [0, 0];
+        this.soft = 0;                  // low-pass of the machine's sound: 0 = none
+        this.width = 1;                 // of its stereo
+        this.low = [0, 0, 0, 0];
         this.tick = 0;
+        this.dry = 0;               // how often nothing was left to play
         this.port.onmessage = ({ data }) => this.take(data);
     }
     take(d) {
@@ -18,13 +22,17 @@ class Player extends AudioWorkletProcessor {
             if (d.at !== this.end) { this.read = this.end = d.at; this.playing = false; this.midi.fill(0); }
             this.write(this.main, d.pcm, d.at);
             this.end = d.at + d.pcm.length / 2;
-            if (this.end - this.read > 7000) {       // more than 160 ms late: catch up
+            if (this.end - this.read > this.target + 4400) {       // more than 160 ms late: catch up
                 for (; this.read < this.end - this.target; this.read++) this.midi[(this.read & MASK) * 2] = this.midi[(this.read & MASK) * 2 + 1] = 0;
             }
         } else if (d.midi) this.write(this.midi, d.midi, d.at);
         else if (d.port) d.port.onmessage = ({ data }) => this.take(data);
         else if (d.gain) this.gain = d.gain;
-        else if (d.target) this.target = d.target;
+        else if (d.target) {
+            this.target = d.target;
+            this.soft = d.tone.cut ? 1 - Math.exp(-2 * Math.PI * d.tone.cut / sampleRate) : 0;
+            this.width = d.tone.width ?? 1;
+        }
     }
     write(ring, data, at) {
         for (let i = 0, n = data.length / 2; i < n; i++) {
@@ -39,18 +47,25 @@ class Player extends AudioWorkletProcessor {
         const l = out[0], r = out[1] || out[0];
         for (let i = 0; i < l.length; i++) {
             if (!this.playing && this.end - this.read >= this.target) this.playing = true;
-            if (this.playing && this.read >= this.end) this.playing = false;
+            if (this.playing && this.read >= this.end) { this.playing = false; this.dry++; }
             if (this.playing) {
                 const o = (this.read & MASK) * 2;
-                this.last[0] = this.main[o] * this.gain[0] + this.midi[o] * this.gain[1];
-                this.last[1] = this.main[o + 1] * this.gain[0] + this.midi[o + 1] * this.gain[1];
+                let a = this.main[o], b = this.main[o + 1];
+                if (this.width !== 1) { const m = (a + b) / 2, s = (a - b) / 2 * this.width; a = m + s; b = m - s; }
+                if (this.soft) {        // two steps of 6 dB
+                    const { low, soft } = this;
+                    low[0] += (a - low[0]) * soft; low[1] += (b - low[1]) * soft;
+                    a = low[2] += (low[0] - low[2]) * soft; b = low[3] += (low[1] - low[3]) * soft;
+                }
+                this.last[0] = a * this.gain[0] + this.midi[o] * this.gain[1];
+                this.last[1] = b * this.gain[0] + this.midi[o + 1] * this.gain[1];
                 this.midi[o] = this.midi[o + 1] = 0;
                 this.read++;
             } else { this.last[0] *= 0.995; this.last[1] *= 0.995; }      // no click when it runs dry
             l[i] = this.last[0];
             r[i] = this.last[1];
         }
-        if (++this.tick % 8 === 0) this.port.postMessage(this.end - this.read);
+        if (++this.tick % 8 === 0) this.port.postMessage([this.end - this.read, this.dry]);
         return true;
     }
 }

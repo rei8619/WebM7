@@ -1,7 +1,7 @@
 // Sound of the machine and of a MIDI module, in time with each other.
 import { MidiState, SILENCE } from './midistate.js';
 export const RATE = 44100;
-const TARGET = 2600;    // samples kept ahead, about 60 ms
+const TARGET = 2600;    // samples kept ahead, about 60 ms, unless the user chose another number
 
 export class Sound {
     constructor(base) {
@@ -9,6 +9,7 @@ export class Sound {
         this.context = null;
         this.node = null;
         this.level = 0;             // samples waiting in the worklet
+        this.dry = 0;               // how often it had none
         this.at = 0;                // number of the next sample
         this.midi = new MidiState();
         this.worker = null;
@@ -16,6 +17,9 @@ export class Sound {
         this.onModule = null;       // (name | null while starting, error)
         this.onSlow = null;
         this.volumes = [1, 1];
+        this.target = TARGET;
+        this.tone = {};             // { cut: Hz of the low-pass or 0, width: 1 = as it is }
+        this.moduleOptions = {};    // what synth-worker.js knows as options
         this._reports = this._seen = 0;     // of the player: it is alive
         this._still = 0;            // seconds without one
         this._rest = 0;             // samples until the module may rest
@@ -27,7 +31,8 @@ export class Sound {
     tap() {
         const c = this.context;
         if (!c) return this.start();
-        if (this._still > (c.state === 'running' ? 1 : 3)) {
+        // Not while the player is still being loaded: every tap would start that again.
+        if (this._still > (!this.node ? 10 : c.state === 'running' ? 1 : 3)) {
             this._still = 0;
             this.context = this.node = null;
             this.level = 0;
@@ -62,20 +67,27 @@ export class Sound {
             if (navigator.audioSession) navigator.audioSession.type = 'playback';      // iPhone: also with the silent switch on
             const AC = window.AudioContext || window.webkitAudioContext;
             this.context = new AC({ sampleRate: RATE, latencyHint: 'interactive' });
-            this._ready = this._setUp();
+            const { context } = this;
+            this._ready = this._setUp().catch((e) => {
+                if (context !== this.context) return;       // given up for a new one
+                this.context = null;                        // the next tap tries again
+                context.close().catch(() => {});
+                throw e;
+            });
         }
-        const wake = this.running ? null : this.context.resume();
+        const wake = this.running ? null : this.context.resume().catch(() => {});
         await this._ready;
         await wake;
     }
     async _setUp() {
         const { context } = this;
-        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=2', this._base));
+        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=3', this._base));
         if (context !== this.context) return;
         this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
-        this.node.port.onmessage = ({ data }) => { this.level = data; this._reports++; };
+        this.node.port.onmessage = ({ data }) => { [this.level, this.dry] = data; this._reports++; };
         this.node.connect(context.destination);
         this.setVolumes(...this.volumes);
+        this.setQuality(this.target, this.tone);
         if (this._waiting) { this.node.port.postMessage({ port: this._waiting }, [this._waiting]); this._waiting = null; }
     }
     get running() { return !!this.context && this.context.state === 'running' && !!this.node; }
@@ -85,10 +97,22 @@ export class Sound {
         if (this.node) this.node.port.postMessage({ gain: [main, midi] });
     }
 
+    setQuality(target, tone) {
+        this.target = target;
+        this.tone = tone;
+        if (this.node) this.node.port.postMessage({ target, tone });
+    }
+    setModuleOptions(options) {
+        const again = options.analog !== this.moduleOptions.analog;       // that one starts the module anew
+        this.moduleOptions = options;
+        if (this.worker) this.worker.postMessage({ type: 'options', options });
+        if (again) this.restoreModule(true);
+    }
+
     /** How much faster to run to keep the sound going: about -0.02 .. 0.05. */
     get correction() {
         if (!this.running) return 0;
-        const e = (TARGET - this.level) / TARGET;
+        const e = (this.target - this.level) / this.target;
         return Math.max(-0.03, Math.min(0.08, e * 0.05));
     }
 
@@ -133,7 +157,7 @@ export class Sound {
         this._choice = choice;
         if (!choice) { if (this.onModule) this.onModule(''); return; }
         if (this.onModule) this.onModule(null);
-        const worker = this.worker = new Worker(new URL('synth-worker.js?v=2', this._base), { type: 'module' });
+        const worker = this.worker = new Worker(new URL('synth-worker.js?v=3', this._base), { type: 'module' });
         worker.onmessage = ({ data }) => {
             if (worker !== this.worker) return;
             if (data.type === 'opened') {
@@ -146,7 +170,7 @@ export class Sound {
         worker.onerror = (e) => { if (worker === this.worker) { this.module = ''; if (this.onModule) this.onModule('', e.message || 'worker'); } };
         const { port1, port2 } = new MessageChannel();
         if (this.node) this.node.port.postMessage({ port: port1 }, [port1]); else this._waiting = port1;
-        worker.postMessage({ type: 'open', ...choice, port: port2 }, [port2]);
+        worker.postMessage({ type: 'open', ...choice, options: this.moduleOptions, port: port2 }, [port2]);
         this._told = null;
     }
     /** Bring the module to what `this.midi` says. */
@@ -182,7 +206,7 @@ export class Sound {
 /** What each file is: [{ core, text } | null]. */
 export function identifyRoms(base, files) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(new URL('synth-worker.js?v=2', base), { type: 'module' });
+        const worker = new Worker(new URL('synth-worker.js?v=3', base), { type: 'module' });
         worker.onmessage = ({ data }) => { worker.terminate(); if (data.type === 'identified') resolve(data.result); else reject(new Error(data.text)); };
         worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'worker')); };
         worker.postMessage({ type: 'identify', files });

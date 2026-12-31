@@ -1,5 +1,7 @@
 // What the machine is made of: CPU, clock, sound boards, and which emulator can do it.
 
+import { soundConfig } from './soundset.js';
+
 /** id (SNDboard), name, only in Neko Project II kai */
 export const BOARDS = [
     [0x00, 'なし（BEEPだけ）'],
@@ -98,6 +100,7 @@ export function configOf(s, files = []) {
         // SW2-8 off: GDC at 2.5 MHz; SW3-8 on: V30. The others as the machine's setup menu left them.
         DIPswtch: [dip[0], (dip[1] & 0x7F) | (s.gdc === 5 ? 0 : 0x80), (dip[2] & 0x7F) | (s.cpu === 'v30' ? 0x80 : 0)],
     };
+    Object.assign(c, soundConfig(s, core));
     if (s.msw) c.MEMswtch = s.msw;
     if (isIa32(s.cpu)) [c.cpu_fami, c.cpu_mode, c.cpu_step, c.cpu_feat] = IA32[s.cpu];
     if (core === 'np21kai') { c.cpu_f_ex = 0; c.ide_type = [1, 1, 2, 0]; }

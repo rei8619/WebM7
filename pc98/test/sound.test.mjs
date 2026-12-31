@@ -1,13 +1,13 @@
-// node test/sound.test.mjs <np2|np2kai|np21kai> <disk of sound.asm>: the PCM of the 86 board, and the noise of the SSG
+// node test/sound.test.mjs <np2|np2kai|np21kai> <disk of sound.asm> [fmgen]: the PCM of the 86 board, and the noise of the SSG
 import fs from 'node:fs';
 import { Machine } from '../js/machine.js';
-const [, , core = 'np2', image] = process.argv;
+const [, , core = 'np2', image, engine] = process.argv;
 const root = new URL('..', import.meta.url), factory = (await import(new URL(`wasm/${core}.js`, root))).default;
 const files = { 'font.bmp': new Uint8Array(fs.readFileSync(new URL('wasm/font.bmp', root))) }, disk = fs.readFileSync(image);
 async function play(change, frames = 40, mult = 20) {
     const d = new Uint8Array(disk);
     change(d, new DataView(d.buffer));
-    const m = await Machine.create(factory, { files, config: { clk_mult: mult, ExMemory: 1, SNDboard: 4, DIPswtch: [0x3E, 0xF3, 0x7B] } });
+    const m = await Machine.create(factory, { files, config: { clk_mult: mult, ExMemory: 1, SNDboard: 4, USEFMGEN: engine ? 1 : 0, DIPswtch: [0x3E, 0xF3, 0x7B] } });
     m.addDisk('t', 't.xdf', d);
     m.setFdd(0, 't');
     m.reset();
@@ -33,7 +33,7 @@ function tone(x, hz) {
 }
 const RATES = [44100, 33075, 22050, 16538, 11025, 8269, 5513, 4134];
 let failed = 0;
-for (const mode of [0, 1]) for (const [name, dac, bytes] of [['16bit stereo', 0xB0, 4], ['16bit left', 0xA0, 2], ['8bit stereo', 0xF0, 2], ['8bit right', 0xD0, 1]]) {
+if (!engine) for (const mode of [0, 1]) for (const [name, dac, bytes] of [['16bit stereo', 0xB0, 4], ['16bit left', 0xA0, 2], ['8bit stereo', 0xF0, 2], ['8bit right', 0xD0, 1]]) {
     const out = [];
     for (let rate = 0; rate < 8; rate++) {
         const [l, r] = await play((d, v) => {
@@ -66,6 +66,9 @@ for (const n of [1, 4, 8, 16, 31]) {
 // PCM on the SSG: a level holds until the next one
 {
     const [l] = await play((d) => { d[0x3F0] = 3; });
+    // fmgen gives levels below zero and silence in turn: put zero between them
+    const between = engine ? (Math.max(...l) + Math.min(...l)) / 2 : 0;
+    l.forEach((v, i) => { l[i] = v - between; });
     const top = Math.max(...l), full = l.filter((v) => Math.abs(v) > top * 0.6).length / l.length;
     if (top < 1000 || full < 0.9) failed++;
     console.log(core, `SSG levels: ${top}, held for ${(full * 100).toFixed(0)}% of the time`);

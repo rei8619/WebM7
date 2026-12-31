@@ -9,7 +9,7 @@ set(MUNT "" CACHE PATH "munt/mt32emu/src")
 # ---- NP2kai: more sound boards and image formats, 386 and later
 set(P ${KAI})
 file(GLOB_RECURSE COMMON_SOURCES ${P}/bios/*.c ${P}/common/*.c ${P}/diskimage/fd/*.c ${P}/fdd/*.c ${P}/font/*.c
-  ${P}/io/*.c ${P}/lio/*.c ${P}/mem/*.c ${P}/sound/getsnd/*.c ${P}/sound/mamebsd/*.cpp ${P}/trap/*.c ${P}/vram/*.c)
+  ${P}/io/*.c ${P}/lio/*.c ${P}/mem/*.c ${P}/sound/getsnd/*.c ${P}/sound/fmgen/*.cpp ${P}/sound/mamebsd/*.cpp ${P}/trap/*.c ${P}/vram/*.c)
 file(GLOB CODEC_SOURCES ${P}/codecnv/*.c)
 file(GLOB CBUS_SOURCES ${P}/cbus/*.c)
 file(GLOB SOUND_SOURCES ${P}/sound/*.c)
@@ -31,7 +31,7 @@ list(APPEND IA32_SOURCES ${P}/debugsub386.c ${I}/fpu/fpdummy.c ${I}/fpu/fpemul_s
   ${I}/sse/sse.c ${I}/sse2/sse2.c ${I}/sse3/sse3.c ${I}/ssse3/ssse3.c ${I}/sse4/sse4_1.c ${I}/sse4/sse4_2.c ${I}/sse4a/sse4a.c)
 set(KAI_DEFINES W98 BIOS_IO_EMULATION OSLANG_UTF8 OSLINEBREAK_LF SUPPORT_16BPP SUPPORT_CRT15KHZ SUPPORT_FAST_MEMORYCHECK
   SUPPORT_KAI_IMAGES SUPPORT_LARGE_HDD SUPPORT_NORMALDISP SUPPORT_PC9861K SUPPORT_PX SUPPORT_EMU_SOUNDBIOS SUPPORT_SASI SUPPORT_SCSI
-  SUPPORT_SOUND_SB16 SUPPORT_SMPU98 SUPPORT_STATSAVE=10 SUPPORT_UTF8 SUPPORT_V30EXT SUPPORT_V30ORIGINAL SUPPORT_VPCVHD USE_MAME USE_MAME_BSD
+  SUPPORT_SOUND_SB16 SUPPORT_FMGEN SUPPORT_SWSEEKSND SUPPORT_SMPU98 SUPPORT_STATSAVE=10 SUPPORT_UTF8 SUPPORT_V30EXT SUPPORT_V30ORIGINAL SUPPORT_VPCVHD USE_MAME USE_MAME_BSD
   VAEG_FIX SUPPORT_SOFTKBD=0 NP2KAI_GIT_TAG="web98" NP2KAI_GIT_HASH="5939e0c")
 set(IA32_DEFINES CPUCORE_IA32 IA32_PAGING_EACHSIZE IA32_REBOOT_ON_PANIC SUPPORT_CRT31KHZ SUPPORT_PC9801_119 SUPPORT_PC9821
   SUPPORT_IDEIO SUPPORT_LARGE_MEMORY SUPPORT_PEGC SUPPORT_GAMEPORT SUPPORT_FPU_SOFTFLOAT3 USE_FPU USE_MMX USE_TSC USE_FASTPAGING USE_VME)
@@ -54,7 +54,7 @@ target_compile_definitions(np21kai PRIVATE ${IA32_DEFINES})
 # ---- Neko Project II 0.86 (np2-wasm): the original
 set(P ${NP2})
 file(GLOB NP2_SOURCES ${P}/bios/*.c ${P}/cbus/*.c ${P}/codecnv/*.c ${P}/fdd/*.c ${P}/font/*.c ${P}/io/*.c ${P}/lio/*.c
-  ${P}/mem/*.c ${P}/sound/*.c ${P}/sound/getsnd/*.c ${P}/vram/*.c ${P}/i286c/*.c)
+  ${P}/mem/*.c ${P}/sound/*.c ${P}/sound/getsnd/*.c ${KAI}/sound/fmgen/*.cpp ${P}/vram/*.c ${P}/i286c/*.c)
 foreach(name _memory bmpdata lstarray milstr mimpidef parts profile rect resize strres textfile wavefile)
   list(APPEND NP2_SOURCES ${P}/common/${name}.c)
 endforeach()
@@ -64,7 +64,8 @@ endforeach()
 add_executable(np2 np2/w98.c ${NP2_SOURCES} ${P}/sdl2/dosio.c ${P}/sdl2/timemng.c ${P}/debugsub.c
   ${P}/calendar.c ${P}/keystat.c ${P}/nevent.c ${P}/pccore.c ${P}/statsave.c ${P}/timing.c)
 target_include_directories(np2 PRIVATE np2 ${P} ${P}/common ${P}/cbus ${P}/generic ${P}/io ${P}/mem ${P}/sound
-  ${P}/vram ${P}/sdl2 ${P}/i286c)
+  ${P}/vram ${P}/sdl2 ${P}/i286c ${KAI}/sound/fmgen)
+target_compile_definitions(np2 PRIVATE SUPPORT_FMGEN SUPPORT_SWSEEKSND)
 target_compile_options(np2 PRIVATE -O3 -w)
 target_link_options(np2 PRIVATE -O3 ${LINK} -sFORCE_FILESYSTEM=1)
 

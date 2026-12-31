@@ -20,6 +20,10 @@
 #include "pccore.h"
 #include "statsave.h"
 #include "iocore.h"
+#include "sound/sound.h"
+#include "sound/fmboard.h"
+#include "sound/beep.h"
+#include "sound/tms3631.h"
 #include "scrndraw.h"
 #include "s98.h"
 #include "fdd/diskdrv.h"
@@ -182,6 +186,7 @@ API int w98_lamps(void) { int r = (int)w98_access; w98_access = 0; return r; }
 
 /* ---- settings: the page gives each value that it wants to be different */
 
+UINT8 enable_fmgen;		/* the FM engine: 0 that of Neko Project, 1 fmgen */
 UINT32 w98_hold;	/* the part of the time that the CPU waits, 0 to 65535 */
 UINT8 w98_sounded;	/* the FM or the SSG has played since the reset */
 API int w98_has_sounded(void) { return w98_sounded; }
@@ -207,6 +212,8 @@ static const struct { const char *name; int type; void *at; int size; } s_settin
 	{"SampleHz", T_U32, &np2cfg.samplingrate, 0},
 	{"SNDnoROM", T_U8, &w98_nosndrom, 0},
 	{"SNDboard", T_U8, &np2cfg.SOUND_SW, 0},
+	{"USEFMGEN", T_U8, &enable_fmgen, 0},
+	{"USEMPU98", T_BOOL, &np2cfg.mpuenable, 0},
 	{"BEEP_vol", T_U8, &np2cfg.BEEP_VOL, 0},
 	{"opt26BRD", T_U8, &np2cfg.snd26opt, 0},
 	{"opt86BRD", T_U8, &np2cfg.snd86opt, 0},
@@ -237,7 +244,67 @@ static void w98_settings(void) {
 	}
 }
 
+/* ---- volumes: in percent of what the emulator has by itself, while it runs */
+
+enum { V_FM, V_SSG, V_RHYTHM, V_ADPCM, V_PCM, V_BEEP, V_CD, V_DRIVE, V_COUNT };
+int w98_beep = 64;
+static int s_volbase[V_COUNT];
+void amd98_setvol(UINT vol);
+void fddmtrsnd_setvol(UINT vol);
+
+static void volumes_init(void) {
+	s_volbase[V_FM] = np2cfg.vol_fm;
+	s_volbase[V_SSG] = np2cfg.vol_ssg;
+	s_volbase[V_RHYTHM] = np2cfg.vol_rhythm;
+	s_volbase[V_ADPCM] = np2cfg.vol_adpcm;
+	s_volbase[V_PCM] = np2cfg.vol_pcm;
+	s_volbase[V_BEEP] = w98_beep;
+	s_volbase[V_DRIVE] = 40;
+	np2cfg.MOTORVOL = 0;
+}
+API void w98_volumes(void) {
+	UINT i;
+	sound_sync();
+	opngen_setvol(np2cfg.vol_fm);
+	oplgen_setvol(np2cfg.vol_fm);
+	psggen_setvol(np2cfg.vol_ssg);
+	rhythm_setvol(np2cfg.vol_rhythm);
+	adpcm_setvol(np2cfg.vol_adpcm);
+	pcm86gen_setvol(np2cfg.vol_pcm);
+	if (enable_fmgen) {
+		opna_fmgen_setallvolumeFM_linear(np2cfg.vol_fm);
+		opna_fmgen_setallvolumePSG_linear(np2cfg.vol_ssg);
+		opna_fmgen_setallvolumeADPCM_linear(np2cfg.vol_adpcm);
+		opna_fmgen_setallvolumeRhythmTotal_linear(np2cfg.vol_rhythm);
+	}
+	for (i = 0; i < OPNA_MAX; i++) {
+		rhythm_update(&g_opna[i].rhythm);
+		adpcm_update(&g_opna[i].adpcm);
+	}
+	tms3631_setvol(np2cfg.vol14);
+	amd98_setvol(np2cfg.vol_rhythm);
+	fddmtrsnd_setvol(np2cfg.MOTORVOL);
+}
+API void w98_volume(int which, int percent) {
+	int v;
+	if (which < 0 || which >= V_COUNT) return;
+	v = (s_volbase[which] * percent + 50) / 100;
+	if (v > 255) v = 255;
+	switch (which) {
+		case V_FM: np2cfg.vol_fm = (UINT8)v; break;
+		case V_SSG: np2cfg.vol_ssg = (UINT8)v; break;
+		case V_RHYTHM: np2cfg.vol_rhythm = (UINT8)v; break;
+		case V_ADPCM: np2cfg.vol_adpcm = (UINT8)v; break;
+		case V_PCM: np2cfg.vol_pcm = (UINT8)v; break;
+		case V_BEEP: w98_beep = v; break;
+		case V_DRIVE: np2cfg.MOTORVOL = (UINT8)v; break;
+	}
+}
+/* PC-9801-14: left, right, and the four registers, 0 to 15 each */
+API void w98_volume14(int which, int v) { if (which >= 0 && which < 6) np2cfg.vol14[which] = (UINT8)(v & 15); }
+
 int main(void) {
+	volumes_init();
 	w98_settings();
 	keystat_initialize();
 	scrnmng_initialize();
@@ -253,6 +320,7 @@ API void w98_reset(void) {
 	keystat_allrelease();
 	pccore_cfgupdate();
 	pccore_reset();
+	w98_volumes();
 	w98_sounded = 0;
 }
 
@@ -374,6 +442,7 @@ API int w98_state_load(void) {
 	memset(keystat.ref, NKEYREF_NC, sizeof(keystat.ref));
 	keystat.ref[0x71] = keyctrl.capsref;
 	keystat.ref[0x72] = keyctrl.kanaref;
+	w98_volumes();
 	scrndraw_redraw();
 	return r;
 }

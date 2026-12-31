@@ -29,6 +29,7 @@ typedef	signed short		SINT16;
 typedef	unsigned short		UINT16;
 typedef	signed int			SINT32;
 typedef	unsigned int		UINT32;
+typedef	unsigned int		DWORD;
 typedef int64_t				SINT64;
 typedef uint64_t			UINT64;
 
@@ -69,6 +70,9 @@ typedef	unsigned char	BOOL;
 #endif
 #endif	/* __cplusplus */
 
+#ifndef	SOUNDCALL
+#define	SOUNDCALL
+#endif
 #ifndef	ZeroMemory
 #define	ZeroMemory(d,n)		memset((d), 0, (n))
 #endif

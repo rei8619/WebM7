@@ -1,3 +1,69 @@
+diff --git a/cbus/amd98.c b/cbus/amd98.c
+index f94c9bf..bde3ef9 100755
+--- a/cbus/amd98.c
++++ b/cbus/amd98.c
+@@ -215,7 +215,7 @@ static void amd98_rhythmload(void)
+ 		for (i = 0; i < 4; i++)
+ 		{
+ 			amd98r.trk[i].flag = PMIXFLAG_L | PMIXFLAG_R;
+-			amd98r.trk[i].volume = 1 << 12;
++			amd98r.trk[i].volume = np2cfg.vol_rhythm << 6;		/* web98: was 1 << 12 */
+ 		}
+ 	}
+ }
+@@ -223,6 +223,13 @@ static void amd98_rhythmload(void)
+ 
+ /* ---- */
+ 
++/* web98 */
++void amd98_setvol(UINT vol)
++{
++	UINT i;
++	for (i = 0; i < 4; i++) amd98r.trk[i].volume = vol << 6;
++}
++
+ static void amd98_rhythm(UINT map)
+ {
+ 	PMIXTRK	*trk;
+diff --git a/cbus/boardlol.c b/cbus/boardlol.c
+index 2cdd883..07734c9 100755
+--- a/cbus/boardlol.c
++++ b/cbus/boardlol.c
+@@ -89,7 +89,7 @@ static const IOOUT opn_o[4] = {
+ static const IOINP opn_i[4] = {
+ 			opn_i188,	opn_i18a,	NULL,		NULL};
+ 
+-static void psgpanset(OPNA* psg) {
++static void psgpanset(PSGGEN psg) {
+ 	// SSG��R�Œ�
+ 	psggen_setpan(psg, 0, 1);
+ 	psggen_setpan(psg, 1, 1);
+@@ -98,6 +98,7 @@ static void psgpanset(OPNA* psg) {
+ 
+ void boardlol_reset(const NP2CFG *pConfig) {
+ 
++	opna_reset(&g_opna[0], OPNA_MODE_2203 | OPNA_HAS_TIMER | OPNA_S98);	/* web98: was missing: no timer */
+ 	opngen_setcfg(&g_opna[0].opngen, 3, OPN_STEREO | 0x007);
+ 	opna_timer(&g_opna[0], (pConfig->snd26opt & 0xc0) | 0x10, NEVENT_FMTIMERA, NEVENT_FMTIMERB);
+ 	soundrom_loadex(pConfig->snd26opt & 7, OEMTEXT("26"));
+@@ -108,14 +109,13 @@ void boardlol_reset(const NP2CFG *pConfig) {
+ }
+ 
+ void boardlol_bind(void) {
+-	psgpanset(&g_opna[0]);
++	/* web98: the SSG took the whole OPNA for its own data, and ran out of the memory */
++	opna_bind(&g_opna[0]);
++	psgpanset(&g_opna[0].psg);
+ //	fmboard_fmrestore(0, 0);
+ 	opngen_setreg(&g_opna[0].opngen, 0, 0xb4, 1 << 7);		// OPN��L�Œ�
+ 	opngen_setreg(&g_opna[0].opngen, 0, 0xb5, 1 << 7);
+ 	opngen_setreg(&g_opna[0].opngen, 0, 0xb6, 1 << 7);
+-	psggen_restore(&g_opna[0]);
+-	sound_streamregist(&g_opna[0].opngen, (SOUNDCB)opngen_getpcm);
+-	sound_streamregist(&g_opna[0].opngen, (SOUNDCB)psggen_getpcm);
+ 	cbuscore_attachsndex(0x188 - g_opna[0].s.base, opn_o, opn_i);
+ }
+ void boardlol_unbind(void)
 diff --git a/compiler_base.h b/compiler_base.h
 index 31feb38..40367a9 100644
 --- a/compiler_base.h
@@ -88,6 +154,62 @@ index ef58a2e..05f6d69 100755
  static void drvflush(FDDFILE fdd) {
  
  	D88TRK	trk;
+diff --git a/fdd/fdd_mtr.c b/fdd/fdd_mtr.c
+index 8bd6ad0..adc294e 100755
+--- a/fdd/fdd_mtr.c
++++ b/fdd/fdd_mtr.c
+@@ -21,7 +21,7 @@ static struct {
+ void fddmtrsnd_initialize(UINT rate) {
+ 
+ 	ZeroMemory(&mtrsnd, sizeof(mtrsnd));
+-	if (np2cfg.MOTORVOL) {
++	{	/* web98: the volume may come later */
+ 		mtrsnd.enable = 1;
+ 		mtrsnd.snd.hdr.enable = 3;
+ 		pcmmix_regist(&mtrsnd.snd.trk[0].data,
+@@ -35,6 +35,16 @@ void fddmtrsnd_initialize(UINT rate) {
+ 	}
+ }
+ 
++/* web98 */
++void fddmtrsnd_setvol(UINT vol) {
++
++	int		i;
++
++	for (i=0; i<2; i++) {
++		mtrsnd.snd.trk[i].volume = (vol << 12) / 100;
++	}
++}
++
+ void fddmtrsnd_bind(void) {
+ 
+ 	if (mtrsnd.enable) {
+@@ -60,7 +70,7 @@ void fddmtrsnd_play(UINT num, BOOL play) {
+ 
+ 	PMIXTRK	*trk;
+ 
+-	if ((mtrsnd.enable) && (num < 2)) {
++	if ((mtrsnd.enable) && (num < 2) && (np2cfg.MOTORVOL || !play)) {
+ 		sound_sync();
+ 		trk = mtrsnd.snd.trk + num;
+ 		if (play) {
+@@ -140,6 +150,16 @@ void fddmtr_seek(REG8 drv, REG8 c, UINT size) {
+ 	fddmtr.head[drv] = c;
+ 
+ 	if (!np2cfg.MOTOR) {
++#if defined(SUPPORT_SWSEEKSND)
++		/* web98: the noise alone */
++		if (regmove && np2cfg.MOTORVOL) {
++			int steps = (regmove < 0) ? (0 - regmove) : regmove;
++			fddmtr_event();
++			fddmtrsnd_play((steps == 1) ? 1 : 0, TRUE);
++			fddmtr.curevent = (steps == 1) ? 80 : 100;
++			fddmtr.nextevent = GETTICK() + ((steps == 1) ? MOVEMOTOR1_MS : (steps * MOVE1TCK_MS));
++		}
++#endif
+ 		if (size) {
+ 			fddmtr.busy = 1;
+ 			nevent_set(NEVENT_FDBIOSBUSY, size * pccore.multiple,
 diff --git a/fdd/sxsi.h b/fdd/sxsi.h
 index 2cb9ed0..4da2946 100755
 --- a/fdd/sxsi.h
@@ -483,6 +605,36 @@ index 4145861..37ba4b3 100644
          if (!(CPU_TYPE & CPUTYPE_V30)) {
            CPU_EXEC();
          } else {
+diff --git a/sound/beepg.c b/sound/beepg.c
+index 01bf457..7e00239 100755
+--- a/sound/beepg.c
++++ b/sound/beepg.c
+@@ -23,6 +23,7 @@ static void resetBeepOffsetData() {
+ }
+ 
+ extern	BEEPCFG		beepcfg;
++extern	int			w98_beep;		/* web98: 64 = as it is */
+ 
+ static void oneshot(BEEP bp, SINT32 *pcm, UINT count) {
+ 	
+@@ -37,7 +38,7 @@ static void oneshot(BEEP bp, SINT32 *pcm, UINT count) {
+ 		curBeepOffset = 0x2500 * beepcfg.vol; // 固定オフセット
+ 	}
+ 
+-	volM = np2cfg.vol_master;
++	volM = np2cfg.vol_master * w98_beep / 64;
+ 
+ 	if(bp->beep_data_load_loc != 0)
+ 		bound = (beep_time[bp->beep_data_load_loc - 1] - firsttime) / count;
+@@ -80,7 +81,7 @@ const BPEVENT	*bev;
+ 	int			event;
+ 	UINT		r;
+ 	
+-	volM = np2cfg.vol_master;
++	volM = np2cfg.vol_master * w98_beep / 64;
+ 
+ 	vol = beepcfg.vol;
+ 	bev = bp->event;
 diff --git a/sound/opl3.c b/sound/opl3.c
 index 9b7d2e6..3be00a8 100755
 --- a/sound/opl3.c
@@ -499,10 +651,72 @@ index 9b7d2e6..3be00a8 100755
  
  	restore(opl3);
 diff --git a/sound/opna.c b/sound/opna.c
-index 976688d..0477b44 100755
+index 976688d..6005346 100755
 --- a/sound/opna.c
 +++ b/sound/opna.c
-@@ -421,6 +421,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -26,7 +26,8 @@ static void writeExtendedRegister(POPNA opna, UINT nAddress, REG8 cData);
+ #if defined(SUPPORT_FMGEN)
+ // dB = 20 log10( (音量0〜1) * (pow(10, 最大dB値/20) - pow(10, 最小dB値/20)) + pow(10, 最小dB値/20) )
+ //#define LINEAR2DB(a)	(20 * log10((a) * (pow(10.0, 20/20) - pow(10.0, -192/20)) + pow(10.0, -192/20)))
+-#define LINEAR2DB(a)	(pow(a,0.12)*(20+192) - 192)	// XXX: fmgen音量と猫音源音量を一致させるための実験式･･･
++/* web98: as above at the default of 64, and from there in the proportion of the amplitude (fmgen counts half decibels) */
++#define LINEAR2DB(a)	(((a) > 0) ? floor(3.09 + 40.0 * log10((a) * 2.0) + 0.5) : -200.0)
+ 
+ // XXX: 音量調整を出来るようにするためにとりあえず･･･
+ POPNA opnalist[OPNA_MAX] = {0}; 
+@@ -59,25 +60,25 @@ void opnalist_clear()
+ void opna_fmgen_setallvolumeFM_linear(int lvol)
+ {
+ 	for(int i=0;i<opnalistconunt;i++){
+-		OPNA_SetVolumeFM(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
++		if (opnalist[i]->fmgen) OPNA_SetVolumeFM(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
+ 	}
+ }
+ void opna_fmgen_setallvolumePSG_linear(int lvol)
+ {
+ 	for(int i=0;i<opnalistconunt;i++){
+-		OPNA_SetVolumePSG(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
++		if (opnalist[i]->fmgen) OPNA_SetVolumePSG(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
+ 	}
+ }
+ void opna_fmgen_setallvolumeADPCM_linear(int lvol)
+ {
+ 	for(int i=0;i<opnalistconunt;i++){
+-		OPNA_SetVolumeADPCM(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
++		if (opnalist[i]->fmgen) OPNA_SetVolumeADPCM(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
+ 	}
+ }
+ void opna_fmgen_setallvolumeRhythmTotal_linear(int lvol)
+ {
+ 	for(int i=0;i<opnalistconunt;i++){
+-		OPNA_SetVolumeRhythmTotal(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
++		if (opnalist[i]->fmgen) OPNA_SetVolumeRhythmTotal(opnalist[i]->fmgen, (int)LINEAR2DB((double)lvol / 128));
+ 	}
+ }
+ #endif	/* SUPPORT_FMGEN */
+@@ -118,15 +119,16 @@ void opna_reset(POPNA opna, REG8 cCaps)
+ 	OEMCHAR	path[MAX_PATH];
+ 
+ 	if(enable_fmgen) {
+-		if(!opna->fmgen) OPNA_Destruct(opna->fmgen);
++		if(opna->fmgen) OPNA_Destruct(opna->fmgen);		/* web98: was the other way round */
+ 		opna->fmgen = OPNA_Construct();
++		opnalist_push(opna);		/* web98: the list was empty, and the volumes had no effect */
+ 		OPNA_Init(opna->fmgen, OPNA_CLOCK*2, np2cfg.samplingrate, false, "");
+ 		getbiospath(path, "", NELEMENTS(path));
+ 		OPNA_LoadRhythmSample(opna->fmgen, path);
+-		OPNA_SetVolumeFM(opna->fmgen, pow((double)np2cfg.vol_fm / 128, 0.12) * (20 + 192) - 192);
+-		OPNA_SetVolumePSG(opna->fmgen, pow((double)np2cfg.vol_ssg / 128, 0.12) * (20 + 192) - 192);
+-		OPNA_SetVolumeADPCM(opna->fmgen, pow((double)np2cfg.vol_pcm / 128, 0.12) * (20 + 192) - 192);
+-		OPNA_SetVolumeRhythmTotal(opna->fmgen, pow((double)np2cfg.vol_rhythm / 128, 0.12) * (20 + 192) - 192);
++		OPNA_SetVolumeFM(opna->fmgen, (int)LINEAR2DB((double)np2cfg.vol_fm / 128));
++		OPNA_SetVolumePSG(opna->fmgen, (int)LINEAR2DB((double)np2cfg.vol_ssg / 128));
++		OPNA_SetVolumeADPCM(opna->fmgen, (int)LINEAR2DB((double)np2cfg.vol_adpcm / 128));
++		OPNA_SetVolumeRhythmTotal(opna->fmgen, (int)LINEAR2DB((double)np2cfg.vol_rhythm / 128));
+ 	}
+ #endif	/* SUPPORT_FMGEN */
+ 
+@@ -421,6 +423,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  #endif	/* SUPPORT_FMGEN */
  }
  
@@ -511,7 +725,7 @@ index 976688d..0477b44 100755
  /**
   * Writes register (Inner)
   * @param[in] opna The instance
-@@ -461,6 +463,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -461,6 +465,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  	{
  		if (nAddress == 0x28)
  		{
@@ -521,6 +735,23 @@ index 976688d..0477b44 100755
  			cChannel = cData & 0x0f;
  			if (cChannel < 8)
  			{
+@@ -655,7 +662,6 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+ {
+ 	int ret = statflag_write(sfh, &opna->s, sizeof(opna->s));
+ #if defined(SUPPORT_FMGEN)
+-	ret |= statflag_write(sfh, &enable_fmgen, sizeof(enable_fmgen));
+ 	if(enable_fmgen) {
+ 		void* buf;
+ 
+@@ -684,7 +690,7 @@ int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+ {
+ 	int ret = statflag_read(sfh, &opna->s, sizeof(opna->s));
+ #if defined(SUPPORT_FMGEN)
+-	if(statflag_read(sfh, &enable_fmgen, sizeof(enable_fmgen))==STATFLAG_SUCCESS){
++	{	/* web98: the page starts the machine with the engine of the state */
+ 		if(enable_fmgen) {
+ 			OEMCHAR	path[MAX_PATH];
+ 			void* buf;
 diff --git a/sound/pcm86c.c b/sound/pcm86c.c
 index 2c7de4f..6b9fc8a 100755
 --- a/sound/pcm86c.c

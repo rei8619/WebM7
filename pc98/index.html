@@ -57,7 +57,7 @@
   <section id="sheet" hidden aria-label="メニュー">
     <header>
       <nav id="tabs">
-        <button data-tab="disks">ディスク</button><button data-tab="states">セーブ</button><button data-tab="play">操作</button><button data-tab="machine">本体</button><button data-tab="midi">MIDI</button><button data-tab="about">説明</button>
+        <button data-tab="disks">ディスク</button><button data-tab="states">セーブ</button><button data-tab="play">操作</button><button data-tab="machine">本体</button><button data-tab="midi">音</button><button data-tab="about">説明</button>
       </nav>
       <button id="sheet-close" aria-label="閉じる">✕</button>
     </header>
@@ -137,10 +137,46 @@
     </div>
 
     <div data-page="midi" hidden>
+      <p id="sound-line" class="hint"></p>
+      <h2>音源ごとの音量</h2>
+      <p class="hint">100が標準です。鳴らしながら変えられます。ゲームごとに覚えます。全体とMIDIの音量は「操作」にあります。</p>
+      <div id="mix"></div>
+      <div class="buttons"><button id="mix-reset">音量を標準に戻す</button></div>
+      <label>サウンドエンジン <select id="engine"><option value="np2">ネコプロ標準</option><option value="fmgen">fmgen</option></select></label>
+      <p class="hint">FM音源、SSG、リズム、ADPCMを計算するプログラムです。音色が少し変わります。ネコ2とネコ2kaiの両方で使えます。AMD-98、PC-9801-14、BEEPの音は変わりません。変えると本体が再起動します。前のセーブをロードすると、その時のエンジンに戻ります。</p>
+      <details>
+        <summary>詳しい設定：音源ボード</summary>
+        <p class="hint">ここを変えると本体が再起動します。ふだんは標準のままで動きます。ゲームごとに覚えます。</p>
+        <div id="board-fields"></div>
+        <div class="buttons"><button id="fields-reset">ボードの設定を標準に戻す</button></div>
+      </details>
+      <details>
+        <summary>詳しい設定：音質</summary>
+        <p class="hint">この端末の設定です。すぐに変わり、再起動はしません。</p>
+        <label>音のバッファ <select id="buffer"><option value="1500">小さい（遅れが少ない）</option><option value="2600">標準</option><option value="4400">大きい</option><option value="8000">とても大きい（途切れにくい）</option></select></label>
+        <p class="hint">音が途切れる時は大きく、効果音が遅れる時は小さくしてください。</p>
+        <label>高い音をやわらげる <select id="lowpass"><option value="0">しない（標準）</option><option value="14000">少し</option><option value="8000">ふつう</option><option value="4000">強く</option></select></label>
+        <label>左右の広がり <select id="width"><option value="0">モノラル</option><option value="0.5">せまい</option><option value="1">標準</option><option value="1.5">広い</option></select></label>
+        <p class="hint">この2つは本体の音だけに効きます。音は44.1 kHzで作ります。</p>
+        <div class="buttons"><button id="quality-reset">音質を標準に戻す</button></div>
+      </details>
+      <h2>MIDI音源</h2>
       <label>MIDI音源 <select id="midi-module"><option value="off">使わない</option><option value="cm32l">CM-32L</option><option value="mt32">MT-32</option><option value="sc55mk2">SC-55mkII</option><option value="sc55">SC-55</option></select></label>
       <p id="midi-status" class="hint"></p>
       <button class="wide" id="add-midi">音源のROMを追加</button>
       <div id="midi-list"></div>
+      <details>
+        <summary>詳しい設定：MIDI音源</summary>
+        <p class="hint">この端末の設定です。鳴らしながら変えられます。</p>
+        <div id="midi-mix"></div>
+        <div id="munt-options">
+          <p class="hint">ここから下は、MT-32とCM-32Lだけに効きます。</p>
+          <label>音の出口 <select id="munt-analog"><option value="0">デジタルのまま</option><option value="1">簡単なアナログ</option><option value="2">実機のアナログ（標準）</option><option value="3">実機のアナログ・細かい計算</option></select></label>
+          <label>DACの方式 <select id="munt-dac"><option value="0">きれいな音（標準）</option><option value="1">そのまま</option><option value="2">初期のMT-32</option><option value="3">後期のMT-32・CM-32L</option></select></label>
+          <label><input type="checkbox" id="munt-swap"> 左右を入れ替える</label>
+        </div>
+        <div class="buttons"><button id="midi-reset">MIDIの設定を標準に戻す</button></div>
+      </details>
       <p class="hint">お手持ちの音源のROMを使います。名前は CM32L_CONTROL.ROM、CM32L_PCM.ROM、sc55_rom1.bin、rom1.bin など。まとめて選ぶか、ZIPでも追加できます。</p>
       <p class="hint">ゲーム側の音楽の設定も、MIDI（MPU-PC98II、MT-32、GSなど）に切り替えてください。</p>
     </div>
@@ -163,6 +199,7 @@
         <li><a href="https://github.com/irori/np2-wasm" target="_blank" rel="noopener">np2-wasm</a>：irori氏によるWebAssembly版（同上）</li>
         <li>MT-32 / CM-32L：<a href="https://github.com/munt/munt" target="_blank" rel="noopener">Munt（mt32emu）</a> © Dean Beeler, Jerome Fisher, Sergey V. Mikayev（<a href="licenses/Munt-LGPL.txt">LGPL 2.1以降</a>）</li>
         <li>SC-55：<a href="https://github.com/nukeykt/Nuked-SC55" target="_blank" rel="noopener">Nuked-SC55</a> © nukeykt、<a href="https://github.com/jcmoyer/Nuked-SC55" target="_blank" rel="noopener">J.C. Moyer氏の派生版</a>（<a href="licenses/Nuked-SC55-GPL.txt">GPL 2以降</a>）</li>
+        <li>fmgen（サウンドエンジンを切り替えた時）：FM Sound Generator with OPN/OPM interface, Copyright (C) by cisc 1998, 2003.　Neko Project II kaiに含まれる改変版を使い、組み込みと音量の部分をさらに直しています（<a href="licenses/fmgen-readme.txt">原文のreadme</a>・<a href="licenses/README.md">変更点</a>）</li>
         <li>文字：東雲フォント（<a href="licenses/README.md">パブリックドメイン</a>）</li>
         <li>ゲームパッドとローマ字入力の処理：<a href="https://github.com/7032JP/WebM7" target="_blank" rel="noopener">WebM7</a> の非公式改造版から（<a href="licenses/WebM7-MIT.txt">MIT</a>）</li>
       </ul>
