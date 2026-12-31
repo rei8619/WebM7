@@ -4259,6 +4259,10 @@ body {
 .rewind-note { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 6px 12px; border-radius: 6px;
                font-size: 14px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, 0.8); pointer-events: none; }
 .rewind-note[hidden] { display: none; }
+#soundGate { position: fixed; inset: 0; z-index: 2100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.7);
+    cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+#soundGate[hidden] { display: none; }
+#soundGate p { max-width: 320px; padding: 20px 24px; border-radius: 12px; color: #1a1a2e; background: #f6f1e2; font-size: 18px; font-weight: 700; line-height: 1.6; text-align: center; }
 @media (min-width: 1024px) and (not (any-pointer: coarse)) {
     .quick-btn { flex: none; min-height: 32px; padding: 2px 16px; }
 }

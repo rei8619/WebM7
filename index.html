@@ -1429,6 +1429,9 @@ SOFTWARE.</pre>
     </div>
 </div>
 
+<!-- 音が止められたとき: このタップはゲームに伝えない -->
+<div id="soundGate" role="button" tabindex="0" hidden><p id="soundGateText"></p></div>
+
 <!-- 電源が入ったまま機種タブを押したとき -->
 <div class="modal-overlay" id="switchModal" role="dialog" aria-modal="true" aria-labelledby="switchTitle">
     <div class="modal-content switch-box">
@@ -5435,12 +5438,77 @@ fm7.onRewind = (seconds, oldest) => {
 for (const type of ['touchend', 'pointerup', 'click', 'keydown']) {
     window.addEventListener(type, () => { if (emuState !== 'paused') fm7.wakeAudio(); }, { capture: true, passive: true });
 }
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && emuState === 'running') fm7.wakeAudio(false);
-});
 {
+    // スリープや電話のあとなど、出ていた音が止められたときは、タップされるまで
+    // ゲームを止めておく。そのタップは音を戻すためだけに使い、ゲームには渡さない。
+    const gate = document.getElementById('soundGate');
+    const gateText = document.getElementById('soundGateText');
+    let heard = false;          // 音が出ていた（一度も出ていない環境では止めない）
+    let taps = 0;
+    let checking = false;
+    let pressing = false;       // 指が触れている間は、案内を消さない
+    let capture = null;
+    const sounding = () => !!fm7.psg._audioCtx && fm7.psg._audioCtx.state === 'running';
+    const soundWithin = async (ms) => {
+        for (const end = performance.now() + ms; !sounding() && performance.now() < end;) await new Promise((r) => setTimeout(r, 40));
+        return sounding();
+    };
+    const release = () => {
+        gate.hidden = true;
+        controller.capture = capture;
+        heard = sounding();
+        if (emuState === 'running') fm7.start(canvas);
+    };
+    const hold = async () => {
+        if (checking || !gate.hidden || emuState !== 'running' || !fm7._running) return;
+        checking = true;
+        fm7.stop();
+        fm7.wakeAudio(false);
+        const back = await soundWithin(400);    // 自分で戻ることもある
+        checking = false;
+        if (back) { if (emuState === 'running' && !stateHeldRun) fm7.start(canvas); return; }
+        if (emuState !== 'running' || stateHeldRun) return;
+        taps = 0;
+        gateText.textContent = 'タップすると、音を戻して続きから始めます';
+        // コントローラーのボタンでは音を戻せない。押されたら、音なしのまま続ける
+        capture = controller.capture;
+        controller.capture = release;
+        gate.hidden = false;
+    };
+    const tapped = async () => {
+        if (checking) return;
+        checking = true;
+        const back = await soundWithin(800);
+        checking = false;
+        if (gate.hidden) return;
+        if (back || ++taps >= 3) release();
+        else gateText.textContent = '音がまだ戻りません。もう一度タップしてください';
+    };
+    gate.addEventListener('pointerdown', () => { pressing = true; });
+    gate.addEventListener('pointercancel', () => { pressing = false; });
+    gate.addEventListener('click', () => { pressing = false; tapped(); });
+    window.addEventListener('keydown', (e) => {
+        if (gate.hidden) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) tapped();
+    }, true);
+
+    const check = () => {
+        if (sounding()) {
+            heard = true;
+            if (!gate.hidden && !checking && !pressing) release();      // 自分で戻った
+        }
+        else if (heard && !document.hidden) hold();
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden || emuState !== 'running') return;
+        fm7.wakeAudio(false);
+        check();
+    });
     let waited = 0;
     setInterval(() => {
+        check();
         waited = fm7.audioBlocked && !document.hidden ? waited + 1 : 0;
         if (waited === 2) say('🔇 画面に触れると音が出ます', 4000);
     }, 1000);
