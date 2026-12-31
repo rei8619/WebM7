@@ -50,7 +50,7 @@ const handlers = {
         }
         postMessage({ type: 'opened', name: text });
     },
-    frame({ at, count, events, sent }) {
+    frame({ at, count, events, sent, heard }) {
         if (!mod) return;
         if (!events.length && mod._synth_quiet()) return;
         const behind = Date.now() - sent > 200;
@@ -77,7 +77,7 @@ const handlers = {
             mod._synth_midi(e & 255);
         }
         upTo(count);
-        port.postMessage({ midi: out, at }, [out.buffer]);
+        if (heard) port.postMessage({ midi: out, at }, [out.buffer]);
     },
     restore({ reset, bytes }) {
         if (!mod) return;

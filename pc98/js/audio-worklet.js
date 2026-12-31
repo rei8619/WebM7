@@ -18,7 +18,7 @@ class Player extends AudioWorkletProcessor {
             if (d.at !== this.end) { this.read = this.end = d.at; this.playing = false; this.midi.fill(0); }
             this.write(this.main, d.pcm, d.at);
             this.end = d.at + d.pcm.length / 2;
-            if (this.end - this.read > 12000) {      // far too late: catch up
+            if (this.end - this.read > 7000) {       // more than 160 ms late: catch up
                 for (; this.read < this.end - this.target; this.read++) this.midi[(this.read & MASK) * 2] = this.midi[(this.read & MASK) * 2 + 1] = 0;
             }
         } else if (d.midi) this.write(this.midi, d.midi, d.at);

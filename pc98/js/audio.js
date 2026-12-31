@@ -51,7 +51,7 @@ export class Sound {
     }
     async _setUp() {
         const { context } = this;
-        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=1', this._base));
+        await context.audioWorklet.addModule(new URL('audio-worklet.js?v=2', this._base));
         if (context !== this.context) return;
         this.node = new AudioWorkletNode(context, 'player98', { numberOfInputs: 0, outputChannelCount: [2] });
         this.node.port.onmessage = ({ data }) => { this.level = data; };
@@ -80,9 +80,10 @@ export class Sound {
         const count = out.length / 2;
         if (this.worker && this.module) {
             const events = speed === 1 ? midi : midi.map((e) => ((((e >>> 8) / speed) | 0) << 8) | (e & 255));
-            this.worker.postMessage({ type: 'frame', at: this.at, count, events, sent: Date.now() });
+            this.worker.postMessage({ type: 'frame', at: this.at, count, events, sent: Date.now(), heard: this.running });
         }
-        if (this.node) this.node.port.postMessage({ pcm: out, at: this.at }, [out.buffer]);
+        // Nothing may pile up in front of a player that stands still.
+        if (this.running) this.node.port.postMessage({ pcm: out, at: this.at }, [out.buffer]);
         this.at += count;
     }
     _resample(pcm, speed) {
@@ -110,7 +111,7 @@ export class Sound {
         this._choice = choice;
         if (!choice) { if (this.onModule) this.onModule(''); return; }
         if (this.onModule) this.onModule(null);
-        const worker = this.worker = new Worker(new URL('synth-worker.js?v=1', this._base), { type: 'module' });
+        const worker = this.worker = new Worker(new URL('synth-worker.js?v=2', this._base), { type: 'module' });
         worker.onmessage = ({ data }) => {
             if (worker !== this.worker) return;
             if (data.type === 'opened') {
@@ -157,7 +158,7 @@ export class Sound {
 /** What each file is: [{ core, text } | null]. */
 export function identifyRoms(base, files) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(new URL('synth-worker.js?v=1', base), { type: 'module' });
+        const worker = new Worker(new URL('synth-worker.js?v=2', base), { type: 'module' });
         worker.onmessage = ({ data }) => { worker.terminate(); if (data.type === 'identified') resolve(data.result); else reject(new Error(data.text)); };
         worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'worker')); };
         worker.postMessage({ type: 'identify', files });
