@@ -295,7 +295,7 @@ class SoftKeyboard {
         const shift = this._shiftHeld;
         const caps  = !!this._keyboard.capsLock;
         const graph = this._grphHeld;
-        const kana  = !!this._keyboard.kanaMode;
+        const kana  = !!this._keyboard.kanaMode && !this._keyboard.romajiActive;
         const rom   = this._fm7.cgROM;
         const romReady = rom && rom.length >= 0x800;
         const key = `${shift ? 1 : 0}|${caps ? 1 : 0}|${graph ? 1 : 0}|${kana ? 1 : 0}|${romReady ? 1 : 0}`;

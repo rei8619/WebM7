@@ -63,6 +63,7 @@
             <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">&#128190; セーブ</button>
             <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります">&#9194; 巻き戻し</button>
             <button type="button" class="quick-btn" id="padSetBtn" title="コントローラーと画面のゲームパッドのボタンに、キーや機能を割り当てる">&#127918; 設定</button>
+            <button type="button" class="quick-btn" id="romajiBtn" aria-pressed="false" title="ローマ字で打つとカナが入る（例: ka → カ）。かなキーも一緒にオンになります">ローマ字</button>
         </div>
         <div class="screen-container" id="screenContainer" data-rotation="0">
             <div class="rewind-note" id="rewindNote" role="status" hidden></div>
@@ -5290,6 +5291,31 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
     modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
 }
 
+// ローマ字入力。かなキーが切れている間は、ふつうの英字になる
+{
+    const btn = document.getElementById('romajiBtn');
+    const kbd = fm7.keyboard;
+    let shown = '';
+    const refresh = () => {
+        const on = kbd.romajiActive;
+        const text = on && kbd.romaji.pending ? `ローマ字 ${kbd.romaji.pending}` : 'ローマ字';
+        if (shown === text + on) return;
+        shown = text + on;
+        btn.textContent = text;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+    };
+    kbd.romaji.onChange = refresh;
+    setInterval(refresh, 200);
+    btn.addEventListener('click', () => {
+        btn.blur();     // スペースやリターンでもう一度押されないように
+        if (emuState === 'stopped') { say('電源を入れると使えます', 2000); return; }
+        kbd.setRomaji(!kbd.romajiActive);
+        say(kbd.romajiActive ? 'ローマ字入力: オン（例: ka → カ）' : 'ローマ字入力: オフ', 2000);
+        refresh();
+    });
+}
+
 // 画面のゲームパッド
 {
     const panel = document.getElementById('touchPad');
@@ -5840,7 +5866,7 @@ function _refreshKbdLabels(force = false) {
     const shift = _shiftDown || _panelShift;
     const caps  = !!fm7.keyboard?.capsLock;
     const graph = !!fm7.keyboard?.graphMode;
-    const kana  = !!fm7.keyboard?.kanaMode;
+    const kana  = !!fm7.keyboard?.kanaMode && !fm7.keyboard.romajiActive;
     const romReady = !!fm7.romLoaded?.cg;
     const key = `${shift ? 1 : 0}|${caps ? 1 : 0}|${graph ? 1 : 0}|${kana ? 1 : 0}|${romReady ? 1 : 0}`;
     if (!force && key === _prevState) return;

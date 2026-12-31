@@ -4241,6 +4241,7 @@ body {
              user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .quick-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
 #rewindBtn { touch-action: none; }
+@media (max-width: 600px) { .quick-row { gap: 5px; } .quick-btn { padding: 2px; font-size: 13px; white-space: nowrap; } }
 .rewind-note { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 6px 12px; border-radius: 6px;
                font-size: 14px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, 0.8); pointer-events: none; }
 .rewind-note[hidden] { display: none; }

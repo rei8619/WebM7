@@ -38,7 +38,7 @@ const SKIP_PART = {
     subCPU: words('readPages writePages longCycleMap'),
     display: words('_frame _pixelBuf frameSink _fullDirty _dirtyBands _analogDirty _lastBlank frameCount'),
     fdc: words('trace fastReadMode'),
-    keyboard: words('_customMap _jisLayout'),
+    keyboard: words('_customMap _jisLayout romaji'),
     psg: words('_audioCtx _workletNode _gainNode _volume _playbackRate _sampleBuf _sampleLen'),
     opn: words('_audioCtx _workletNode _gainNode _volume _playbackRate _sampleBuf _sampleLen _renderTmp _pendingSamples'),
     ex: words('kanji2Rom dictionaryRom extSubRom extSubRomBytes features'),

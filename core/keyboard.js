@@ -17,6 +17,8 @@
 // in CODE_TO_FM7_ASCII below.
 // =====================================================================
 
+import { RomajiInput, ROMAJI_MARKS } from './romaji.js';
+
 const FM7_KEY_NONE    = 0xFF;  // sentinel: no key
 
 // FM-7 hardware scan codes (key matrix positions)
@@ -409,8 +411,20 @@ const FIELDS_BY_HELD_STATE = Array.from({ length: 16 }, (_, state) => {
     return Object.freeze(fields);
 });
 
+/** Kana code -> the key cap that gives it: {scan, shift}. */
+const KANA_KEY_OF = new Map();
+for (const rec of KEYCAPS.values()) {
+    if (rec.kana !== undefined) KANA_KEY_OF.set(rec.kana, { scan: rec.scan, shift: false });
+    if (rec.kanaShift !== undefined) KANA_KEY_OF.set(rec.kanaShift, { scan: rec.scan, shift: true });
+}
+/** Emulated microseconds between two codes sent by the romaji input. */
+const ROMAJI_GAP_US = 33334;
+
 export class Keyboard {
     constructor() {
+        /** Romaji input. A setting of the host, not a part of the machine. */
+        this.romaji = new RomajiInput();
+
         /**
          * Whether the scan code format is in use (instead of ASCII-style
          * codes). Initial value is false on every machine; switched by the
@@ -542,7 +556,7 @@ export class Keyboard {
             return;
         }
 
-        if (this._heldKeys.has(code) || (event.repeat && LOCK_KEYS.has(code))) {   // host key repeat
+        if (this._heldKeys.has(code) || this.romaji.held.has(code) || (event.repeat && LOCK_KEYS.has(code))) {   // host key repeat
             if (event.preventDefault) event.preventDefault();
             return;
         }
@@ -561,6 +575,11 @@ export class Keyboard {
             return;
         }
 
+        if (this._romajiKey(code, event.shiftKey, ctrl)) {
+            if (event.preventDefault) event.preventDefault();
+            return;
+        }
+
         const keyCode = this._mapKey(code, event.shiftKey, ctrl);
         if (keyCode === FM7_KEY_NONE) return;
 
@@ -568,7 +587,7 @@ export class Keyboard {
         if (event.preventDefault) event.preventDefault();
         this._heldKeys.add(code);
         const sent = keyCode & (this._useScanCodes ? 0x7F : 0x1FF);
-        this._emit(sent);
+        this._emitInOrder(sent);
         this._armRepeat(code, sent);
     }
 
@@ -583,6 +602,10 @@ export class Keyboard {
         if (TRACKED_MODIFIERS.has(code)) this._heldModifiers.delete(code);
         if (code === 'AltLeft') this.graphMode = false;
 
+        if (this.romaji.held.delete(code) || this.romaji.held.delete(event.code)) {
+            if (event.preventDefault) event.preventDefault();
+            return;
+        }
         if (!this._heldKeys.has(code)) {
             // The layout flag may have been set while this key was held.
             if (!this._heldKeys.has(event.code)) return;
@@ -600,7 +623,7 @@ export class Keyboard {
 
         if (this._enableBreakCodes) {
             const keyCode = this._mapKey(code, event.shiftKey, event.ctrlKey || this.ctrlHeld);
-            if (keyCode !== FM7_KEY_NONE) this._emit((keyCode & 0x7F) | FM7_KEY_BREAK);
+            if (keyCode !== FM7_KEY_NONE) this._emitInOrder((keyCode & 0x7F) | FM7_KEY_BREAK);
         }
     }
 
@@ -627,6 +650,7 @@ export class Keyboard {
      * and the virtual CTRL are preserved.
      */
     releaseAllHeld() {
+        this.romaji.clear();
         this.graphMode = false;
         if (this._enableBreakCodes) {
             for (const code of this._heldKeys) {
@@ -650,7 +674,7 @@ export class Keyboard {
      * @param {boolean} shifted - true if Shift should be considered held
      */
     pressKey(code, shifted = false) {
-        if (this._heldKeys.has(code)) return; // already held
+        if (this._heldKeys.has(code) || this.romaji.held.has(code)) return; // already held
         if (this._greeting) this.stopGreeting();
 
         if (code === 'CapsLock') {
@@ -686,11 +710,12 @@ export class Keyboard {
             return;
         }
 
+        if (this._romajiKey(code, shifted, this.ctrlHeld)) return;
         const keyCode = this._mapKey(code, shifted, this.ctrlHeld);
         if (keyCode === FM7_KEY_NONE) return;
         this._heldKeys.add(code);
         const sent = keyCode & (this._useScanCodes ? 0x7F : 0x1FF);
-        this._emit(sent);
+        this._emitInOrder(sent);
         this._armRepeat(code, sent);
     }
 
@@ -701,6 +726,7 @@ export class Keyboard {
      */
     releaseKey(code) {
         if (code === 'AltLeft') this.graphMode = false;
+        if (this.romaji.held.delete(code)) return;
         if (!this._heldKeys.has(code)) return;
         this._heldKeys.delete(code);
         if (this._repeating && this._repeating.code === code) this._repeating = null;
@@ -711,7 +737,7 @@ export class Keyboard {
 
         if (this._enableBreakCodes) {
             const keyCode = this._mapKey(code, false, ctrl);
-            if (keyCode !== FM7_KEY_NONE) this._emit((keyCode & 0x7F) | FM7_KEY_BREAK);
+            if (keyCode !== FM7_KEY_NONE) this._emitInOrder((keyCode & 0x7F) | FM7_KEY_BREAK);
         }
         if (code !== 'AltLeft') this._stickyCtrlBreak();
     }
@@ -749,6 +775,67 @@ export class Keyboard {
             this._virtualShift = null;
             if (this._enableBreakCodes) this._emit(make | FM7_KEY_BREAK);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Romaji input
+    // ------------------------------------------------------------------
+
+    /** True while letters are taken as romaji: selected, and kana mode on. */
+    get romajiActive() {
+        return this.romaji.enabled && this.kanaMode;
+    }
+
+    /** Switch romaji input, and the kana mode of the machine with it. */
+    setRomaji(on) {
+        this.romaji.enabled = on;
+        this.romaji.clear();
+        if (this.kanaMode !== on) this.pressKey('KanaMode');
+    }
+
+    /**
+     * Take a key press as romaji. Returns true when nothing more is to be
+     * sent for it; other keys end the syllable and go on as usual.
+     */
+    _romajiKey(code, shifted, ctrl) {
+        if (!this.romajiActive || ctrl || this.graphMode || TRACKED_MODIFIERS.has(code)) return false;
+        const host = this._customMap.get(code) || code;
+        const letter = /^Key[A-Z]$/.test(host) ? host[3].toLowerCase() : '';
+        let kana, taken = true;
+        if (letter && !shifted) kana = this.romaji.type(letter);
+        else if (host === 'Backspace' && this.romaji.backspace()) kana = '';
+        else {
+            // SHIFT with a letter gives the letter itself.
+            const mark = shifted ? undefined : ROMAJI_MARKS.get(host);
+            kana = this.romaji.flush() + (mark || '');
+            taken = mark !== undefined;
+        }
+        if (taken) {
+            this.romaji.held.add(code);
+            this._repeating = null;
+        }
+        for (const ch of kana) this._queueKana(kanaCodeOf(ch));
+        return taken;
+    }
+
+    /** Send a kana as the encoder does for its key. */
+    _queueKana(kana) {
+        const put = (code) => this._autoQueue.push({ code, gap: ROMAJI_GAP_US });
+        if (!this._useScanCodes) { put(kana); return; }
+        const { scan, shift } = KANA_KEY_OF.get(kana);
+        const shiftScan = MODIFIER_SCAN.get('ShiftLeft');
+        if (shift) put(shiftScan);
+        put(scan);
+        if (!this._enableBreakCodes) return;
+        put(scan | FM7_KEY_BREAK);
+        if (shift) put(shiftScan | FM7_KEY_BREAK);
+    }
+
+    /** Send a code, behind the kana still waiting. */
+    _emitInOrder(code) {
+        if (this.romaji.enabled && this._autoQueue.length > 0) {
+            this._autoQueue.push({ code, gap: ROMAJI_GAP_US });
+        } else this._emit(code);
     }
 
     /**
@@ -1078,7 +1165,7 @@ export class Keyboard {
         const rec = KEYCAPS.get(host);
         if (!rec) return FM7_KEY_NONE;
         const state = (ctrl ? 8 : 0) | (this.graphMode ? 4 : 0)
-            | (this.kanaMode ? 2 : 0) | (shifted ? 1 : 0);
+            | (this.kanaMode && !this.romaji.enabled ? 2 : 0) | (shifted ? 1 : 0);
         for (const field of FIELDS_BY_HELD_STATE[state]) {
             if (rec[field] === undefined) continue;
             return field === 'ascii' ? this._withCaps(rec.ascii) : rec[field];
