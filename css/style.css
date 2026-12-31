@@ -4095,7 +4095,8 @@ body {
     .left-col .stage-main > * { order: 5; }
     .left-col .stage-main > .screen-container { order: 1; }
     .left-col #mobileBar { order: 2; }
-    .left-col #softKbd { order: 3; }
+    .left-col #softKbd,
+    .left-col #touchPad { order: 3; }
     .left-col #hwBar,
     .left-col #hwTowerBand,
     .left-col #hwTower,
@@ -4225,11 +4226,37 @@ body {
 
 /* モバイルの操作バー: 速度ボタンを足しても幅の狭い画面で文字が収まるようにする */
 #mobileBar button { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
-@media (max-width: 400px) {
-    #mobileBar { gap: 5px; }
-    #mobileBar button { font-size: 13px; }
+@media (max-width: 600px) {
+    #mobileBar { gap: 6px; flex-wrap: wrap; }
+    #mobileBar button { font-size: 14px; flex: 1 0 16%; }
+    #mobileBar .mobile-power-switch { flex: 1 0 16%; justify-content: center; }
     #mobileBar .mps-label { display: none; }
 }
+#mobileRewindBtn, #rewindBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* ゲームパッド */
+#touchPad { width: 100%; padding: 12px; background: var(--ui-panel); border: 1px solid var(--ui-border); border-radius: 8px;
+            margin-top: 4px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#touchPad[hidden] { display: none; }
+.tp-main { display: flex; justify-content: space-between; align-items: center; touch-action: none; }
+.tp-dpad { position: relative; width: 168px; height: 168px; border-radius: 50%; background: var(--ui-panel2);
+           border: 1px solid var(--ui-border); touch-action: none; }
+.tp-arrow { position: absolute; width: 40px; height: 40px; line-height: 40px; text-align: center; font-size: 22px;
+            color: var(--ui-muted); pointer-events: none; }
+.tp-up { left: 63px; top: 8px; }
+.tp-down { left: 63px; bottom: 8px; }
+.tp-left { left: 8px; top: 63px; }
+.tp-right { right: 8px; top: 63px; }
+.tp-dpad:not([data-dir="0"])[data-dir] { border-color: var(--ui-accent); box-shadow: inset 0 0 0 2px var(--ui-accent); }
+.tp-buttons { display: flex; gap: 14px; }
+#touchPad .tp-btn { width: 68px; height: 68px; border-radius: 50%; font-size: 22px; font-weight: 700; touch-action: none;
+          color: var(--ui-text); background: var(--ui-panel2); border: 1px solid var(--ui-border); }
+#touchPad .tp-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
+#tpB { transform: translateY(18px); }
+#tpA { transform: translateY(-18px); }
+.tp-settings { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; font-size: 12px; color: var(--ui-muted); }
+.tp-settings select { font-size: 16px; max-width: 150px; min-height: 36px; }
+@media (min-width: 1024px) and (not (any-pointer: coarse)) { #touchPad { display: none; } }
 
 /* ステートセーブの一覧 */
 .state-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ui-border); }

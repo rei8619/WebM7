@@ -17,6 +17,7 @@ import { FM7, BUZZER_TONE_HZ } from './fm7.js';
 import { WebPSG, WebOPN } from './audio_output.js';
 import { DriveNoiseSynth } from './fdd_sound.js';
 import { renderToCanvas } from './display_canvas.js';
+import { RewindBuffer } from './rewind.js';
 
 export {
     MACHINE_FM7, MACHINE_FM77, MACHINE_FM77AV, MACHINE_FM77AV20,
@@ -30,6 +31,10 @@ export const SPEEDS = [0.5, 1, 2, 4];
 // it can reach instead of falling behind on frames.
 const FAST_SLICE_US = 4000;
 const FAST_BUDGET_MS = 12;
+
+// Rewind: a state every 200 ms, played back one per 50 ms (four times as fast).
+const REWIND_TAKE_MS = 200;
+const REWIND_STEP_MS = 50;
 
 export class FM7Browser extends FM7 {
     /**
@@ -59,6 +64,14 @@ export class FM7Browser extends FM7 {
         this._speed         = 1;
         this._measuredSpeed = null;
         this._speedSimUs    = 0;
+
+        // Rewind
+        this.rewindBuffer = new RewindBuffer(this);
+        this._rewinding   = false;
+        this._rewindMs    = 0;      // since the last state taken or played
+
+        // Joystick lines of the on-screen pad (active low), added to connector 1
+        this.touchPadLines = 0xFF;
 
         this._wireBrowserKeyboard();
         this._wireGamepad();
@@ -203,6 +216,44 @@ export class FM7Browser extends FM7 {
 
     get speed() { return this._speed; }
 
+    /** Go back in time while on; the machine runs on from there when off. */
+    setRewinding(on) {
+        if (this._rewinding === !!on) return;
+        this._rewinding = !!on;
+        this._rewindMs = on ? REWIND_STEP_MS : 0;
+        if (on) {
+            this.buzzerOutput(false);
+        } else {
+            this.buzzerOutput(this._buzzerSounding);
+            // Keys held at that time are not held now.
+            this.keyboard.releaseAllHeld();
+            this._breakKey = false;
+        }
+    }
+
+    reset() {
+        super.reset();
+        if (this.rewindBuffer) this.rewindBuffer.clear();
+    }
+
+    /** One frame of going back. */
+    _rewindFrame(elapsedMs) {
+        this._rewindMs += elapsedMs;
+        if (this._rewindMs < REWIND_STEP_MS) return;
+        this._rewindMs = 0;
+        this.rewindBuffer.stepBack();
+        this.buzzerOutput(false);
+    }
+
+    /** Take a state for rewinding when it is time. */
+    _takeForRewind(elapsedMs) {
+        if (this.halted) return;
+        this._rewindMs += elapsedMs;
+        if (this._rewindMs < REWIND_TAKE_MS) return;
+        this._rewindMs = 0;
+        this.rewindBuffer.push();
+    }
+
     /** Speed reached over the last second, or null while not measured. */
     get measuredSpeed() { return this._measuredSpeed; }
 
@@ -250,7 +301,9 @@ export class FM7Browser extends FM7 {
         // is loaded and its motor is on.
         const cmtTurbo = (this.cmt.motor && this.cmt.loaded) ? 50 : 1;
         try {
-            if (cmtTurbo > 1 || this._speed <= 1) {
+            if (this._rewinding) {
+                this._rewindFrame(simMs);
+            } else if (cmtTurbo > 1 || this._speed <= 1) {
                 // The tape speed-up does not add to the selected speed.
                 const us = Math.round(simMs * 1000 * (cmtTurbo > 1 ? cmtTurbo : this._speed));
                 this.scheduler.runFor(us);
@@ -258,6 +311,7 @@ export class FM7Browser extends FM7 {
             } else {
                 this._speedSimUs += this._runFast(simMs, this._speed);
             }
+            if (!this._rewinding) this._takeForRewind(simMs);
         } catch (e) {
             console.error('Emulation error:', e);
             this.stop();
@@ -320,7 +374,9 @@ export class FM7Browser extends FM7 {
         for (let fmPort = 0; fmPort < 2; fmPort++) {
             const idx = this.joystickHostIndex[fmPort];
             const gp = idx == null ? null : gamepads[idx];
-            this.setJoystickState(fmPort, (gp && gp.connected) ? this._readGamepadState(gp) : 0xFF);
+            let lines = (gp && gp.connected) ? this._readGamepadState(gp) : 0xFF;
+            if (fmPort === 0) lines &= this.touchPadLines;
+            this.setJoystickState(fmPort, lines);
         }
     }
 

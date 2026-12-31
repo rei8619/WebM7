@@ -91,6 +91,7 @@
                     <button type="button" class="speed-btn" data-speed="4" aria-pressed="false" title="4倍の速さ">4倍</button>
                 </div>
                 <button type="button" class="rotate-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">セーブ</button>
+                <button type="button" class="rotate-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）">&#9194; 巻戻し</button>
                 <span class="speed-info" id="speedInfo" title="この端末で実際に出ている速さ" hidden></span>
             </div>
             <span class="scale-info" id="scaleInfo"></span>
@@ -407,6 +408,8 @@
                 <span class="mps-label">ON</span>
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
+            <button id="mobilePadBtn" title="ゲームパッド" aria-label="ゲームパッド">&#127918;</button>
+            <button id="mobileRewindBtn" title="押している間、巻き戻す" aria-label="巻き戻し">&#9194;</button>
             <button id="mobileSpeedBtn" title="動作速度: 押すたびに 1倍 → 2倍 → 4倍 → 0.5倍" aria-label="動作速度 1倍">1倍</button>
             <button id="mobileStateBtn" title="ステートセーブ" aria-label="ステートセーブ">&#128190;</button>
             <button id="mobileResetBtn" title="Reset">Reset</button>
@@ -414,6 +417,24 @@
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
         <div id="softKbd" hidden></div>
+        <!-- ゲームパッド: タッチ端末用。十字キーと 2 つのボタンに、キーかジョイスティックを割り当てる -->
+        <div id="touchPad" hidden>
+            <div class="tp-main">
+                <div class="tp-dpad" id="tpDpad" role="group" aria-label="十字キー">
+                    <span class="tp-arrow tp-up">&#9650;</span><span class="tp-arrow tp-down">&#9660;</span>
+                    <span class="tp-arrow tp-left">&#9664;</span><span class="tp-arrow tp-right">&#9654;</span>
+                </div>
+                <div class="tp-buttons">
+                    <button type="button" class="tp-btn" id="tpB">B</button>
+                    <button type="button" class="tp-btn" id="tpA">A</button>
+                </div>
+            </div>
+            <div class="tp-settings">
+                <label>方向 <select id="tpDirections"></select></label>
+                <label>A <select id="tpKeyA"></select></label>
+                <label>B <select id="tpKeyB"></select></label>
+            </div>
+        </div>
     </div>
 
     <!-- Drawer Overlay -->
@@ -1371,6 +1392,7 @@ SOFTWARE.</pre>
 import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACHINE_FM77AV40, MACHINE_FM77AV40EX } from './core/fm7.js';
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
+import { TouchPad, holdButton, PAD_DIRECTIONS, PAD_KEYS, PAD_DEFAULTS } from './core/touchpad.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import {
     GRAPH_MODE_CODES,
@@ -4925,6 +4947,7 @@ async function loadStateEntry(key) {
         tapeStatusEl.classList.toggle('loaded', fm7.cmt.loaded);
         await renderLibrary();
         resumeBar.hidden = true;
+        fm7.rewindBuffer.clear();
         fm7.start(canvas);
         setEmuState('running');
         return true;
@@ -5051,6 +5074,58 @@ powerToggle.addEventListener('change', () => {
         `前回の続きがあります（${new Date(entry.savedAt).toLocaleString('ja-JP')}）`;
     resumeBar.hidden = false;
 })().catch(console.error);
+
+// =========================================================================
+// 巻き戻しボタンとゲームパッド
+// =========================================================================
+for (const id of ['rewindBtn', 'mobileRewindBtn']) {
+    const btn = document.getElementById(id);
+    const set = (on) => { btn.classList.toggle('active', on); fm7.setRewinding(on); };
+    holdButton(btn, () => { if (emuState === 'running') set(true); }, () => set(false));
+}
+{
+    const panel = document.getElementById('touchPad');
+    const padBtn = document.getElementById('mobilePadBtn');
+    const kbdBtn = document.getElementById('mobileKbdBtn');
+    const pad = new TouchPad(fm7, {
+        pad: document.getElementById('tpDpad'), a: document.getElementById('tpA'), b: document.getElementById('tpB'),
+    });
+    const selects = {
+        directions: document.getElementById('tpDirections'), a: document.getElementById('tpKeyA'), b: document.getElementById('tpKeyB'),
+    };
+    const fill = (sel, items) => sel.replaceChildren(...items.map(([value, text]) => new Option(text, value)));
+    fill(selects.directions, PAD_DIRECTIONS);
+    fill(selects.a, PAD_KEYS);
+    fill(selects.b, PAD_KEYS);
+    const apply = (settings) => {
+        pad.configure(settings);
+        for (const k in selects) selects[k].value = pad.settings[k];
+        // ジョイスティックのボタンは固定
+        selects.a.disabled = selects.b.disabled = pad.settings.directions === 'joystick';
+    };
+    apply(PAD_DEFAULTS);
+    loadSetting('touchPad').then((s) => { if (s) apply(s); });
+    for (const k in selects) {
+        selects[k].addEventListener('change', () => { apply({ [k]: selects[k].value }); saveSetting('touchPad', pad.settings); });
+    }
+    const show = (on) => {
+        panel.hidden = !on;
+        padBtn.classList.toggle('active', on);
+        if (!on) pad.releaseAll();
+        localStorage.setItem('webm7.ui.pad', on ? '1' : '0');
+    };
+    // キーボードとは、場所を取り合うので片方だけを出す
+    padBtn.addEventListener('click', () => {
+        const on = panel.hidden;
+        if (on && !document.getElementById('softKbd').hidden) kbdBtn.click();
+        show(on);
+    });
+    kbdBtn.addEventListener('click', () => {
+        if (!document.getElementById('softKbd').hidden && !panel.hidden) show(false);
+    });
+    if (localStorage.getItem('webm7.ui.pad') === '1') show(true);
+    window.addEventListener('blur', () => pad.releaseAll());
+}
 
 // Disk eject
 function setupDiskEject(btn, fileInput, statusEl, driveNum) {

@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import assert from 'assert/strict';
 import { FM7 } from '../core/fm7.js';
 import { FloppyImage } from '../core/fdc.js';
+import { RewindBuffer } from '../core/rewind.js';
 import { captureState, restoreState } from '../core/state.js';
 
 console.log = () => {};
@@ -103,6 +104,42 @@ for (const model of MODELS) {
         run(m, 5);
         say(`ok ${model} disk ${what} in progress`);
     }
+}
+// Rewinding: every step back must be the state of that time, and running on
+// from there must give the same as the first time.
+for (const model of only && MODELS.includes(only) ? [only] : ['fm7', 'fm77av40ex']) {
+    const m = machine(model);
+    run(m, 200);
+    const d = new FloppyImage();
+    d.parseRaw2D(new Uint8Array(327680).buffer);
+    m.fdc.loadDisk(0, d.serializeD77());
+    m.keyboard.queueText('10 FOR I=1 TO 9999\n20 LINE(0,0)-(I MOD 640,199),PSET,I MOD 8\n30 PRINT I;:NEXT\nRUN\n');
+    const rw = new RewindBuffer(m, { maxStates: 40 });
+    const times = [];
+    const step = (i) => {
+        run(m, 12);
+        if (i % 7 === 3) {   // write a sector now and then
+            const io = (a, v) => m.fdc.writeIO(a, v);
+            io(0xFD1D, 0x80); io(0xFD1A, 1 + i % 16); io(0xFD18, 0xA0);
+            for (let n = 0, g = 0; n < 256 && g < 40000; g++) { m.fdc.step(64); if (m.fdc.drqFlag) { io(0xFD1B, i); n++; } }
+        }
+    };
+    for (let i = 0; i < 60; i++) { step(i); rw.push(); times.push(digest(m)); }
+    assert.equal(rw.length, 40);
+    for (let i = 59; i >= 45; i--) { assert.ok(rw.stepBack()); assert.equal(digest(m), times[i], `step back to ${i}`); }
+    for (let i = 46; i < 60; i++) { step(i); rw.push(); assert.equal(digest(m), times[i], `run on to ${i}`); }
+    for (let i = 59; i >= 30; i--) {
+        if (i === 45) continue;   // used up by the first time
+        rw.stepBack();
+        assert.equal(digest(m), times[i], `second time back to ${i}`);
+    }
+    const seen = new Set(); let real = 0;
+    const count = (a) => { if (!seen.has(a)) { seen.add(a); real += a.byteLength; } };
+    for (const { state } of rw._states) for (const n of [...state.nodes, ...state.groups.flat()]) { if (n.data) count(n.data); if (n.pages) n.pages.forEach(count); }
+    assert.ok(Math.abs(real - rw.bytes) < real * 0.05, `bytes counted ${rw.bytes}, real ${real}`);
+    m.fdc.ejectDisk(0);
+    assert.equal(rw.stepBack(), false, 'a changed disk ends the row');
+    say(`ok ${model} rewind`);
 }
 {
     const m = machine('fm7'), before = digest(m), bad = cloned(captureState(machine('fm77av')));

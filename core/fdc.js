@@ -111,6 +111,8 @@ export class FloppyImage {
         this.loaded = false;
         // Set true when a sector/track write modifies this image (for SAVE).
         this.dirty = false;
+        // Counts the writes, for a host that keeps copies (see state.js).
+        this.revision = 0;
     }
 
     /**
@@ -2036,7 +2038,7 @@ export class FDC {
         if (this.dataIndex < this.dataLength) {
             this.dataBuffer[this.dataIndex] = this.dataReg;
             this.dataIndex++;
-            if (this.currentDisk) this.currentDisk.dirty = true;
+            if (this.currentDisk) { this.currentDisk.dirty = true; this.currentDisk.revision++; }
         }
 
         if (this.dataIndex < this.dataLength) {
@@ -2109,7 +2111,7 @@ export class FDC {
      */
     _writeTrackByte(b) {
         this._wtBytes++;
-        if (this.currentDisk) this.currentDisk.dirty = true;
+        if (this.currentDisk) { this.currentDisk.dirty = true; this.currentDisk.revision++; }
 
         if (this._wtPhase === 'data') {
             if (this._wtSector && this._wtDataIndex < this._wtSector.size) {
