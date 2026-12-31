@@ -90,6 +90,7 @@
                     <button type="button" class="speed-btn" data-speed="2" aria-pressed="false" title="2倍の速さ">2倍</button>
                     <button type="button" class="speed-btn" data-speed="4" aria-pressed="false" title="4倍の速さ">4倍</button>
                 </div>
+                <button type="button" class="rotate-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">セーブ</button>
                 <span class="speed-info" id="speedInfo" title="この端末で実際に出ている速さ" hidden></span>
             </div>
             <span class="scale-info" id="scaleInfo"></span>
@@ -407,6 +408,7 @@
             </label>
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
             <button id="mobileSpeedBtn" title="動作速度: 押すたびに 1倍 → 2倍 → 4倍 → 0.5倍" aria-label="動作速度 1倍">1倍</button>
+            <button id="mobileStateBtn" title="ステートセーブ" aria-label="ステートセーブ">&#128190;</button>
             <button id="mobileResetBtn" title="Reset">Reset</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
@@ -1276,6 +1278,17 @@
     </div>
 </div>
 
+<!-- State Save Modal -->
+<div class="modal-overlay" id="stateModal" role="dialog" aria-modal="true" aria-labelledby="stateTitle">
+    <div class="modal-content">
+        <button class="modal-close" id="stateClose" aria-label="閉じる">&times;</button>
+        <h1 id="stateTitle">ステートセーブ</h1>
+        <div id="stateList"></div>
+        <p id="stateMsg" role="status"></p>
+        <p class="md-fine">ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
+    </div>
+</div>
+
 <!-- Changelog Modal -->
 <div class="modal-overlay" id="changelogModal">
     <div class="modal-content">
@@ -1358,6 +1371,7 @@ SOFTWARE.</pre>
 import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACHINE_FM77AV40, MACHINE_FM77AV40EX } from './core/fm7.js';
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
+import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import {
     GRAPH_MODE_CODES,
     KANA_OVERRIDE, KANA_SHIFT_OVERRIDE,
@@ -2158,8 +2172,9 @@ const STORE_BINDINGS = 'bindings';     // drive/tape → library id 紐付け
 const STORE_RECENT = 'recent';         // 最近開いたディスク / テープの履歴
 
 const STORE_RECENT_DATA = 'recentData';  // 履歴の中身（ArrayBuffer）。recent の id をキーにする
+const STORE_STATES = 'states';           // ステートセーブ（slot1〜slot4 と自動保存 auto）
 const ALL_STORES = [STORE_ROMS, STORE_DISKS, STORE_SETTINGS, STORE_LIBRARY, STORE_BINDINGS,
-                    STORE_RECENT, STORE_RECENT_DATA];
+                    STORE_RECENT, STORE_RECENT_DATA, STORE_STATES];
 
 function _createMissingStores(db) {
     if (!db.objectStoreNames.contains(STORE_ROMS)) db.createObjectStore(STORE_ROMS);
@@ -2175,6 +2190,7 @@ function _createMissingStores(db) {
         st.createIndex('lastUsed', 'lastUsed', { unique: false });
     }
     if (!db.objectStoreNames.contains(STORE_RECENT_DATA)) db.createObjectStore(STORE_RECENT_DATA);
+    if (!db.objectStoreNames.contains(STORE_STATES)) db.createObjectStore(STORE_STATES);
 }
 
 // 他のタブが DB を開いたままでアップグレードが待たされているときの案内。
@@ -4788,6 +4804,253 @@ pauseBtn.addEventListener('click', () => {
         }
     }
 });
+
+// =========================================================================
+// ステートセーブ（保存枠）と、続きからの再開（自動保存）
+// =========================================================================
+const STATE_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'];
+const STATE_AUTO = 'auto';
+const STATE_AUTO_INTERVAL_MS = 20000;   // 画面を離れたときの保存が間に合わない場合に備えた、動作中の控え
+const stateModal  = document.getElementById('stateModal');
+const stateListEl = document.getElementById('stateList');
+const stateMsgEl  = document.getElementById('stateMsg');
+const resumeBar   = document.getElementById('resumeBar');
+let stateBusy = false;          // 読み込み中。自動保存はこの間を避ける
+let stateHeldRun = false;       // 一覧を開くために動作を止めた
+
+// dbPut と違い、書けなかったこと（容量不足など）を呼び出し元へ伝える。
+async function statePut(key, entry) {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_STATES, 'readwrite');
+        tx.objectStore(STORE_STATES).put(entry, key);
+        if (tx.commit) tx.commit();   // ページが閉じる前に書き終えるため、待たずに確定する
+        tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+}
+
+function stateThumbnail() {
+    const c = document.createElement('canvas');
+    c.width = 160; c.height = 100;
+    c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+}
+
+// 今の状態と、画面側が持つドライブ・テープの情報をひとまとめにする。
+function buildStateEntry() {
+    return {
+        savedAt: new Date().toISOString(),
+        model: machineTypeSelect.value,
+        roms: romSignature(fm7),
+        thumb: stateThumbnail(),
+        drives: [0, 1].map((d) => ({
+            name: _diskName[d], modified: _diskModified[d], handle: _diskHandle[d],
+            recentId: _diskRecentId[d], libId: _libBindCache['drive' + d],
+            status: (d === 0 ? diskStatusEl0 : diskStatusEl1).textContent,
+        })),
+        tape: { status: tapeStatusEl.textContent, libId: _libBindCache.tape },
+        state: captureState(fm7),
+    };
+}
+
+async function restoreDriveUi(d, info) {
+    const slot = 'drive' + d;
+    const statusEl = d === 0 ? diskStatusEl0 : diskStatusEl1;
+    const has = !!fm7.fdc.disks[d];
+    _diskName[d] = has ? info.name : '';
+    _diskModified[d] = has && info.modified;
+    _diskHandle[d] = has ? info.handle : null;
+    _diskRecentId[d] = has ? info.recentId : null;
+    // 棚から消されたディスクとの紐付けは戻さない
+    const libId = has && info.libId != null && await libGet(info.libId) ? info.libId : null;
+    _libBindCache[slot] = libId;
+    if (libId != null) await libBindingSet(slot, libId); else await libBindingClear(slot);
+    if (_diskHandle[d]) await saveDisk(slot, _diskName[d], { handle: _diskHandle[d] });
+    else await dbDelete(STORE_DISKS, slot);
+    statusEl.textContent = has ? info.status : '--';
+    statusEl.classList.toggle('loaded', has);
+    updateDiskSelector(d);
+    updateDiskInfo(d);
+}
+
+// 保存した状態に戻して動かす。戻せたら true。
+async function loadStateEntry(key) {
+    if (stateBusy) return false;
+    stateBusy = true;
+    try {
+        const entry = await dbGet(STORE_STATES, key);
+        if (!entry) return false;
+        if (entry.state.version !== STATE_VERSION) {
+            alert('この保存データは別の版で作られたため、読み込めません。');
+            return false;
+        }
+        if ((_diskModified[0] || _diskModified[1]) &&
+            !confirm('いま入っているディスクに、保存していない変更があります。\n読み込むと、この変更は失われます。読み込みますか？')) return false;
+
+        const wasRunning = emuState !== 'stopped';
+        fm7.stop();
+        dbgForget();
+        if (machineTypeSelect.value !== entry.model) {
+            if (wasRunning) setEmuState('stopped');
+            machineTypeSelect.value = entry.model;
+            updateMachineType();
+            await applyRomSet();
+            updateRomInfo();
+            saveSetting('machineType', entry.model);
+        }
+        const now = romSignature(fm7);
+        const other = Object.keys(now).some((k) => now[k] !== entry.roms[k]);
+        if (other && !confirm('保存したときと違う ROM が入っています。\n正しく動かないことがあります。読み込みますか？')) {
+            if (emuState === 'running') fm7.start(canvas);
+            return false;
+        }
+        try {
+            restoreState(fm7, entry.state);
+        } catch (err) {
+            console.error('State load failed:', err);
+            alert('保存データを読み込めませんでした。');
+            if (emuState === 'running') fm7.start(canvas);
+            return false;
+        }
+        // 保存したときに押していたキーは、いまは押されていない
+        fm7.keyboard.releaseAllHeld();
+        fm7._breakKey = false;
+        for (const d of [0, 1]) await restoreDriveUi(d, entry.drives[d]);
+        const tape = entry.tape;
+        const tapeLib = tape.libId != null && await libGet(tape.libId) ? tape.libId : null;
+        _libBindCache.tape = tapeLib;
+        if (tapeLib != null) await libBindingSet('tape', tapeLib); else await libBindingClear('tape');
+        tapeStatusEl.textContent = tape.status;
+        tapeStatusEl.classList.toggle('loaded', fm7.cmt.loaded);
+        await renderLibrary();
+        resumeBar.hidden = true;
+        fm7.start(canvas);
+        setEmuState('running');
+        return true;
+    } finally {
+        stateBusy = false;
+    }
+}
+
+let stateAutoRunning = false;
+async function autoSaveState() {
+    if (emuState === 'stopped' || stateBusy || stateAutoRunning) return;
+    stateAutoRunning = true;
+    try { await statePut(STATE_AUTO, buildStateEntry()); }
+    catch (err) { console.warn('Auto save failed:', err); }
+    finally { stateAutoRunning = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveState(); });
+window.addEventListener('pagehide', autoSaveState);
+setInterval(() => { if (emuState === 'running' && !document.hidden) autoSaveState(); }, STATE_AUTO_INTERVAL_MS);
+
+async function renderStateList() {
+    const rows = [];
+    for (const key of [STATE_AUTO, ...STATE_SLOTS]) {
+        const entry = await dbGet(STORE_STATES, key);
+        const auto = key === STATE_AUTO;
+        const row = document.createElement('div');
+        row.className = 'state-row';
+        const thumb = document.createElement(entry ? 'img' : 'div');
+        thumb.className = 'state-thumb';
+        if (entry) { thumb.src = entry.thumb; thumb.alt = ''; }
+        const text = document.createElement('div');
+        text.className = 'state-text';
+        const title = document.createElement('strong');
+        title.textContent = auto ? '自動保存' : `枠 ${STATE_SLOTS.indexOf(key) + 1}`;
+        const note = document.createElement('span');
+        const machine = entry && [...machineTypeSelect.options].find((o) => o.value === entry.model);
+        note.textContent = entry
+            ? [new Date(entry.savedAt).toLocaleString('ja-JP'), machine ? machine.textContent.trim() : entry.model,
+               ...entry.drives.map((d) => d.name).filter(Boolean)].join(' / ')
+            : '空き';
+        text.append(title, note);
+        const actions = document.createElement('div');
+        actions.className = 'state-actions';
+        const add = (label, act, enabled) => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.textContent = label; b.disabled = !enabled;
+            b.dataset.act = act; b.dataset.key = key;
+            b.setAttribute('aria-label', `${title.textContent}: ${label}`);
+            actions.append(b);
+        };
+        if (!auto) add('保存', 'save', emuState !== 'stopped');
+        add('読込', 'load', !!entry);
+        if (!auto) add('削除', 'delete', !!entry);
+        row.append(thumb, text, actions);
+        rows.push(row);
+    }
+    stateListEl.replaceChildren(...rows);
+}
+
+async function openStateModal() {
+    if (stateBusy || stateModal.classList.contains('open')) return;
+    // 開いた瞬間の状態を保存できるよう、一覧を開いている間は止めておく
+    stateHeldRun = emuState === 'running';
+    if (stateHeldRun) fm7.stop();
+    stateMsgEl.textContent = emuState === 'stopped' ? '電源を入れると保存できます。' : '';
+    stateModal.classList.add('open');
+    await renderStateList();
+}
+function closeStateModal() {
+    stateModal.classList.remove('open');
+    if (stateHeldRun && emuState === 'running') fm7.start(canvas);
+    stateHeldRun = false;
+}
+for (const id of ['stateBtn', 'mobileStateBtn']) {
+    document.getElementById(id).addEventListener('click', () => { openStateModal().catch(console.error); });
+}
+document.getElementById('stateClose').addEventListener('click', closeStateModal);
+stateModal.addEventListener('click', (e) => { if (e.target === stateModal) closeStateModal(); });
+
+stateListEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn || stateBusy) return;
+    const { act, key } = btn.dataset;
+    try {
+        if (act === 'save') {
+            if (await dbGet(STORE_STATES, key) && !confirm('この枠に上書きしますか？')) return;
+            await statePut(key, buildStateEntry());
+            stateMsgEl.textContent = '保存しました。';
+            // ブラウザが空き容量のために消すことを減らす（断られても保存はできている）
+            if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        } else if (act === 'load') {
+            if (await loadStateEntry(key)) { stateHeldRun = false; closeStateModal(); }
+            return;
+        } else if (act === 'delete') {
+            if (!confirm('この枠の保存データを削除しますか？')) return;
+            await dbDelete(STORE_STATES, key);
+            stateMsgEl.textContent = '削除しました。';
+        }
+        await renderStateList();
+    } catch (err) {
+        console.error('State action failed:', err);
+        stateMsgEl.textContent = (err && err.name === 'QuotaExceededError')
+            ? '空き容量が足りず、保存できませんでした。' : '保存できませんでした。';
+    }
+});
+
+// 前回の自動保存があれば、起動時に続きからの再開を勧める。
+document.getElementById('resumeBtn').addEventListener('click', async () => {
+    if (!await loadStateEntry(STATE_AUTO)) resumeBar.hidden = true;
+});
+document.getElementById('resumeDismissBtn').addEventListener('click', () => { resumeBar.hidden = true; });
+powerToggle.addEventListener('change', () => {
+    resumeBar.hidden = true;
+    // 電源を切ったら続きは無い
+    if (!powerToggle.checked) dbDelete(STORE_STATES, STATE_AUTO);
+});
+(async () => {
+    const entry = await dbGet(STORE_STATES, STATE_AUTO);
+    if (!entry) return;
+    await _restoreDisksPromise;
+    for (let i = 0; i < 50 && getMissingRequiredRoms().length > 0; i++) await new Promise((r) => setTimeout(r, 200));
+    if (emuState !== 'stopped') return;
+    document.getElementById('resumeText').textContent =
+        `前回の続きがあります（${new Date(entry.savedAt).toLocaleString('ja-JP')}）`;
+    resumeBar.hidden = false;
+})().catch(console.error);
 
 // Disk eject
 function setupDiskEject(btn, fileInput, statusEl, driveNum) {
@@ -7781,6 +8044,13 @@ initGuideBalloons();
     <span class="update-bar-note" id="updateBarNote" hidden>動作中のため自動では切り替えません</span>
     <button type="button" class="update-bar-btn update-bar-btn-primary" id="updateReloadBtn">再読み込み</button>
     <button type="button" class="update-bar-btn" id="updateDismissBtn">閉じる</button>
+</div>
+
+<!-- 前回の続きからの再開 -->
+<div class="update-bar" id="resumeBar" role="status" hidden>
+    <span class="update-bar-text" id="resumeText"></span>
+    <button type="button" class="update-bar-btn update-bar-btn-primary" id="resumeBtn">続きから再開</button>
+    <button type="button" class="update-bar-btn" id="resumeDismissBtn">閉じる</button>
 </div>
 
 <!-- Virtual Keyboard (markup lives inside .left-col; populated by softkbd.js) -->
