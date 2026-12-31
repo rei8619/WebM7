@@ -1319,9 +1319,10 @@
     <div class="modal-content">
         <button class="modal-close" id="stateClose" aria-label="閉じる">&times;</button>
         <h1 id="stateTitle">ステートセーブ</h1>
+        <label class="state-game">ゲーム <select id="stateGame"></select></label>
         <div id="stateList"></div>
         <p id="stateMsg" role="status"></p>
-        <p class="md-fine">ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
+        <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
     </div>
 </div>
 
@@ -2271,7 +2272,7 @@ const STORE_BINDINGS = 'bindings';     // drive/tape → library id 紐付け
 const STORE_RECENT = 'recent';         // 最近開いたディスク / テープの履歴
 
 const STORE_RECENT_DATA = 'recentData';  // 履歴の中身（ArrayBuffer）。recent の id をキーにする
-const STORE_STATES = 'states';           // ステートセーブ（slot1〜slot4 と自動保存 auto）
+const STORE_STATES = 'states';           // ステートセーブ（キーは「quick@ゲーム名」のように、場所とゲーム）
 const ALL_STORES = [STORE_ROMS, STORE_DISKS, STORE_SETTINGS, STORE_LIBRARY, STORE_BINDINGS,
                     STORE_RECENT, STORE_RECENT_DATA, STORE_STATES];
 
@@ -4846,6 +4847,7 @@ function setBtnLabel(btn, label) {
 }
 
 function setEmuState(state) {
+    _game = state === 'stopped' ? '' : _game || gameInDrives();
     emuState = state;
     switch (state) {
         case 'stopped':
@@ -5041,7 +5043,7 @@ pauseBtn.addEventListener('click', () => {
 // =========================================================================
 // ステートセーブ（保存枠）と、続きからの再開（自動保存）
 // =========================================================================
-const STATE_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'];
+const STATE_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8'];
 const STATE_QUICK = 'quick';
 const STATE_AUTO = 'auto';
 const STATE_AUTO_INTERVAL_MS = 20000;   // 画面を離れたときの保存が間に合わない場合に備えた、動作中の控え
@@ -5051,6 +5053,95 @@ const stateMsgEl  = document.getElementById('stateMsg');
 const resumeBar   = document.getElementById('resumeBar');
 let stateBusy = false;          // 読み込み中。自動保存はこの間を避ける
 let stateHeldRun = false;       // 一覧を開くために動作を止めた
+
+// ---- ゲームごとの保存 ----
+// ディスクの名前から、何枚目かを示す部分を除いたものをゲームの名前にする。
+// 末尾の数字だけのもの（「Hydlide 2」など）は続編と区別できないので残す。
+function gameTitle(name) {
+    const stem = (name || '').normalize('NFKC').replace(/\.(d77|d88|2d|t77|wav)$/i, '').trim();
+    const no = '(?:\\d+|[a-h]|[ivx]+)(?![a-z0-9])';
+    const kind = '(?:system|program|user|data|game|scenario|opening|ending|boot|start(?:up)?|システム|プログラム|ユーザー?|データ|ゲーム|シナリオ|オープニング|起動)';
+    const disk = '(?:dis[ck]|ディスク)';
+    const title = stem
+        .replace(/\[[abcfhot!]\d*\]/gi, ' ')
+        .replace(new RegExp(`(?<!^|[a-z])(?:${kind}[ _-]*)?${disk}(?![a-z])[ _#.-]*(?:no\\.?[ _]*)?(?:${no}(?:[ _]*(?:of|/)[ _]*\\d+)?)?`, 'gi'), ' ')
+        .replace(/(?<![a-z])side[ _-]*[ab0-9](?![a-z0-9])/gi, ' ')
+        .replace(/[(\[](?:[a-h]|\d)[)\]]\s*$/i, ' ')
+        .replace(/\(\s*\)|\[\s*\]/g, ' ')
+        .replace(/(?<=\S)[ _-]+[a-h]\s*$/i, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s_\-,.]+|[\s_\-,.]+$/g, '');
+    return title || stem;
+}
+const tapeTitle = (status) => gameTitle((status || '').replace(/^--$/, '').replace(/\s*\((?:lib|saved[^)]*)\)\s*$/, ''));
+
+// 電源を入れたときとリセットのときに決め、遊んでいる間はディスクを入れ替えても変えない
+let _game = '';
+function gameInDrives() {
+    for (const d of [0, 1]) if (fm7.fdc.disks[d] && _diskName[d]) return gameTitle(_diskName[d]);
+    return fm7.cmt.loaded ? tapeTitle(tapeStatusEl.textContent) : '';
+}
+function currentGame() {
+    if (emuState === 'stopped') return gameInDrives();
+    if (!_game) _game = gameInDrives();     // 電源を入れたあとで入れたディスク
+    return _game;
+}
+const stateKey = (slot, game = currentGame()) => `${slot}@${game}`;
+const slotOf = (key) => key.slice(0, key.indexOf('@'));
+const gameOf = (key) => key.slice(key.indexOf('@') + 1);
+const gameLabel = (game) => game || 'ディスクなし';
+
+let stateTimes = {};            // ゲームごとの、最後に保存した時刻（一覧の並び順）
+function noteStateTime(game, at = Date.now()) {
+    stateTimes[game] = Math.max(stateTimes[game] || 0, at);
+    saveSetting('stateTimes', stateTimes);
+}
+
+/** 保存データのあるキーをすべて返す（中身は読まない）。 */
+async function stateKeys() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const req = db.transaction(STORE_STATES).objectStore(STORE_STATES).getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+// 全部のゲームで共通だったころの保存データを、記録されたディスク名で振り分ける。
+// 書くのと消すのを 1 つのトランザクションで行うので、途中で失われない。
+const _statesReady = (async () => {
+    stateTimes = await loadSetting('stateTimes') || {};
+    const old = (await stateKeys()).filter((k) => !k.includes('@'));
+    if (!old.length) return;
+    const db = await openDB();
+    for (const slot of old) {
+        const moved = await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_STATES, 'readwrite');
+            const store = tx.objectStore(STORE_STATES);
+            let key = null, at = 0;
+            const keys = store.getAllKeys();
+            keys.onsuccess = () => {
+                const get = store.get(slot);
+                get.onsuccess = () => {
+                    const entry = get.result;
+                    const drive = entry.drives.find((d) => d.name);
+                    const game = drive ? gameTitle(drive.name) : tapeTitle(entry.tape && entry.tape.status);
+                    const free = [slot, ...STATE_SLOTS].find((s) => !keys.result.includes(stateKey(s, game)));
+                    if (!free) return;      // 空きがなければ、そのまま残す
+                    key = stateKey(free, game);
+                    at = Date.parse(entry.savedAt) || 0;
+                    store.put(entry, key);
+                    store.delete(slot);
+                };
+            };
+            tx.oncomplete = () => resolve(key && { key, at });
+            tx.onerror = tx.onabort = () => reject(tx.error);
+        });
+        if (!moved) continue;
+        noteStateTime(gameOf(moved.key), moved.at);
+        if (slot === STATE_AUTO) await saveSetting('stateLast', moved.key);
+    }
+})().catch((err) => { console.error('State migration failed:', err); });
 
 // dbPut と違い、書けなかったこと（容量不足など）を呼び出し元へ伝える。
 async function statePut(key, entry) {
@@ -5121,7 +5212,7 @@ async function loadStateEntry(key) {
         }
         // クイックロードは、同じディスクのままなら尋ねない（押すたびに止まらないように）
         const sameDisks = [0, 1].every((d) => (entry.drives[d].name || '') === (_diskName[d] || ''));
-        if ((_diskModified[0] || _diskModified[1]) && !(key === STATE_QUICK && sameDisks) &&
+        if ((_diskModified[0] || _diskModified[1]) && !(slotOf(key) === STATE_QUICK && sameDisks) &&
             !confirm('いま入っているディスクに、保存していない変更があります。\n読み込むと、この変更は失われます。読み込みますか？')) return false;
 
         const wasRunning = emuState !== 'stopped';
@@ -5164,6 +5255,7 @@ async function loadStateEntry(key) {
         fm7.rewindBuffer.clear();
         forgetKeptWrites();
         fm7.start(canvas);
+        _game = gameOf(key);
         setEmuState('running');
         return true;
     } finally {
@@ -5175,7 +5267,12 @@ let stateAutoRunning = false;
 async function autoSaveState() {
     if (emuState === 'stopped' || stateBusy || stateAutoRunning) return;
     stateAutoRunning = true;
-    try { await statePut(STATE_AUTO, buildStateEntry()); }
+    try {
+        const key = stateKey(STATE_AUTO);
+        saveSetting('stateLast', key);      // 次に開いたときに続きを勧める
+        await statePut(key, buildStateEntry());
+        noteStateTime(gameOf(key));
+    }
     catch (err) { console.warn('Auto save failed:', err); }
     finally { stateAutoRunning = false; }
 }
@@ -5183,11 +5280,31 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { aut
 window.addEventListener('pagehide', () => { autoSaveState(); keepAllDiskWrites(); });
 setInterval(() => { if (emuState === 'running' && !document.hidden) { autoSaveState(); keepAllDiskWrites(); } }, STATE_AUTO_INTERVAL_MS);
 
+// ゲームの選択欄: 今のゲームを先頭に、ほかは新しい順
+const stateGameSel = document.getElementById('stateGame');
+async function renderStateGames(chosen) {
+    const now = currentGame();
+    const count = new Map([[now, 0]]);
+    for (const key of await stateKeys()) {
+        if (key.includes('@')) count.set(gameOf(key), (count.get(gameOf(key)) || 0) + 1);
+    }
+    const games = [...count.keys()].sort((a, b) => (b === now) - (a === now) || (stateTimes[b] || 0) - (stateTimes[a] || 0));
+    stateGameSel.replaceChildren(...games.map((g) => new Option(
+        `${gameLabel(g)}${g === now && emuState !== 'stopped' ? '（今のゲーム）' : ''} ${count.get(g)}個`, g)));
+    stateGameSel.value = games.includes(chosen) ? chosen : now;
+}
+stateGameSel.addEventListener('change', () => { stateMsgEl.textContent = ''; renderStateList().catch(console.error); });
+
 async function renderStateList() {
+    await renderStateGames(stateGameSel.options.length ? stateGameSel.value : currentGame());
+    const game = stateGameSel.value;
+    const canSave = emuState !== 'stopped' && game === currentGame();
     const rows = [];
-    for (const key of [STATE_AUTO, STATE_QUICK, ...STATE_SLOTS]) {
+    for (const slot of [STATE_AUTO, STATE_QUICK, ...STATE_SLOTS]) {
+        const key = stateKey(slot, game);
         const entry = await dbGet(STORE_STATES, key);
-        const auto = key === STATE_AUTO;
+        if (!entry && game !== currentGame()) continue;     // ほかのゲームは、あるものだけ
+        const auto = slot === STATE_AUTO;
         const row = document.createElement('div');
         row.className = 'state-row';
         const thumb = document.createElement(entry ? 'img' : 'div');
@@ -5196,7 +5313,7 @@ async function renderStateList() {
         const text = document.createElement('div');
         text.className = 'state-text';
         const title = document.createElement('strong');
-        title.textContent = auto ? '自動保存' : key === STATE_QUICK ? 'クイックセーブ' : `枠 ${STATE_SLOTS.indexOf(key) + 1}`;
+        title.textContent = auto ? '自動（続きから）' : slot === STATE_QUICK ? 'クイック' : `スロット ${STATE_SLOTS.indexOf(slot) + 1}`;
         const note = document.createElement('span');
         const machine = entry && [...machineTypeSelect.options].find((o) => o.value === entry.model);
         note.textContent = entry
@@ -5213,9 +5330,9 @@ async function renderStateList() {
             b.setAttribute('aria-label', `${title.textContent}: ${label}`);
             actions.append(b);
         };
-        if (!auto) add('保存', 'save', emuState !== 'stopped');
+        if (!auto && canSave) add('保存', 'save', true);
         add('読込', 'load', !!entry);
-        if (!auto) add('削除', 'delete', !!entry);
+        add('削除', 'delete', !!entry);
         row.append(thumb, text, actions);
         rows.push(row);
     }
@@ -5229,6 +5346,8 @@ async function openStateModal() {
     if (stateHeldRun) fm7.stop();
     stateMsgEl.textContent = emuState === 'stopped' ? '電源を入れると保存できます。' : '';
     stateModal.classList.add('open');
+    await _statesReady;
+    stateGameSel.replaceChildren();
     await renderStateList();
 }
 function closeStateModal() {
@@ -5246,8 +5365,9 @@ stateListEl.addEventListener('click', async (e) => {
     const { act, key } = btn.dataset;
     try {
         if (act === 'save') {
-            if (await dbGet(STORE_STATES, key) && !confirm('この枠に上書きしますか？')) return;
+            if (await dbGet(STORE_STATES, key) && !confirm('このスロットに上書きしますか？')) return;
             await statePut(key, buildStateEntry());
+            noteStateTime(gameOf(key));
             stateMsgEl.textContent = '保存しました。';
             // ブラウザが空き容量のために消すことを減らす（断られても保存はできている）
             if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -5255,7 +5375,7 @@ stateListEl.addEventListener('click', async (e) => {
             if (await loadStateEntry(key)) { stateHeldRun = false; closeStateModal(); }
             return;
         } else if (act === 'delete') {
-            if (!confirm('この枠の保存データを削除しますか？')) return;
+            if (!confirm(`「${gameLabel(gameOf(key))}」のこの保存データを削除しますか？`)) return;
             await dbDelete(STORE_STATES, key);
             stateMsgEl.textContent = '削除しました。';
         }
@@ -5269,22 +5389,24 @@ stateListEl.addEventListener('click', async (e) => {
 
 // 前回の自動保存があれば、起動時に続きからの再開を勧める。
 document.getElementById('resumeBtn').addEventListener('click', async () => {
-    if (!await loadStateEntry(STATE_AUTO)) resumeBar.hidden = true;
+    if (!await loadStateEntry(await loadSetting('stateLast') || '')) resumeBar.hidden = true;
 });
 document.getElementById('resumeDismissBtn').addEventListener('click', () => { resumeBar.hidden = true; });
 powerToggle.addEventListener('change', () => {
     resumeBar.hidden = true;
-    // 電源を切ったら続きは無い
-    if (!powerToggle.checked) dbDelete(STORE_STATES, STATE_AUTO);
+    // 電源を切ったら、次に開いたときに続きは勧めない（保存は一覧に残る）
+    if (!powerToggle.checked) saveSetting('stateLast', '');
 });
 (async () => {
-    const entry = await dbGet(STORE_STATES, STATE_AUTO);
+    await _statesReady;
+    const key = await loadSetting('stateLast');
+    const entry = key && await dbGet(STORE_STATES, key);
     if (!entry) return;
     await _restoreDisksPromise;
     for (let i = 0; i < 50 && getMissingRequiredRoms().length > 0; i++) await new Promise((r) => setTimeout(r, 200));
     if (emuState !== 'stopped') return;
     document.getElementById('resumeText').textContent =
-        `前回の続きがあります（${new Date(entry.savedAt).toLocaleString('ja-JP')}）`;
+        `${gameOf(key) ? `「${gameOf(key)}」の` : ''}前回の続きがあります（${new Date(entry.savedAt).toLocaleString('ja-JP')}）`;
     resumeBar.hidden = false;
 })().catch(console.error);
 
@@ -5350,7 +5472,9 @@ async function quickSave() {
     if (emuState === 'stopped') { say('電源を入れると保存できます', 2000); return; }
     if (stateBusy) return;
     try {
-        await statePut(STATE_QUICK, buildStateEntry());
+        const key = stateKey(STATE_QUICK);
+        await statePut(key, buildStateEntry());
+        noteStateTime(gameOf(key));
         say('クイックセーブしました', 1500);
     } catch (err) {
         console.error('Quick save failed:', err);
@@ -5359,8 +5483,10 @@ async function quickSave() {
 }
 async function quickLoad() {
     if (stateBusy) return;
-    if (!await dbGet(STORE_STATES, STATE_QUICK)) { say('クイックセーブはまだありません', 2000); return; }
-    if (await loadStateEntry(STATE_QUICK)) say('クイックセーブから再開しました', 1500);
+    await _statesReady;
+    const key = stateKey(STATE_QUICK);
+    if (!await dbGet(STORE_STATES, key)) { say(`「${gameLabel(gameOf(key))}」のクイックセーブはまだありません`, 2500); return; }
+    if (await loadStateEntry(key)) say('クイックセーブから再開しました', 1500);
 }
 
 // コントローラーと画面のゲームパッドに割り当てられる機能
@@ -5738,7 +5864,10 @@ async function restartMachine(keepBreakpoints = false) {
     fm7.start(canvas);
     setEmuState('running');
 }
-resetBtn.addEventListener('click', () => restartMachine(false));
+resetBtn.addEventListener('click', () => {
+    _game = gameInDrives() || _game;
+    restartMachine(false);
+});
 
 // =========================================================================
 // Debug: Palette Swatches
