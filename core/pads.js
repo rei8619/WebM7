@@ -9,7 +9,12 @@
 //   both:<code>:<1|2>   the two together
 //   cmd:<name>          a function of the simulator (rewind, quick save, ...)
 //   ''                  nothing
+//
+// A button may also repeat (rapid fire): while held it goes down and up again,
+// timed by the clock of the machine, so that a game sees every shot at any speed.
 // =============================================================================
+
+import { MASTER_CLOCK_HZ } from './scheduler.js';
 
 // Directions as bits, in the order of the joystick lines.
 const UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8;
@@ -34,6 +39,7 @@ export const PAD_ACTIONS = [
         ['cmd:rewind', '巻き戻し（押す間）'], ['cmd:quicksave', 'クイックセーブ'], ['cmd:quickload', 'クイックロード'],
         ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:pause', '一時停止'],
         ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speed1', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'],
+        ['cmd:rapid', '連射の入・切'],
     ]],
     ['ゲーム操作', [
         ['both:Space:1', 'スペース＋トリガー1'], ['both:Enter:2', 'リターン＋トリガー2'], ['joy:1', 'トリガー1'], ['joy:2', 'トリガー2'],
@@ -46,6 +52,14 @@ export const PAD_ACTIONS = [
     ['その他', [['', '割り当てなし']]],
 ];
 
+// Rapid fire: frames (1/60 s of the machine) down, and the same number up.
+export const RAPID_RATES = [['', '連射なし'], ['slow', '遅い'], ['mid', '普通'], ['fast', '速い']];
+const RAPID_FRAMES = { slow: 6, mid: 4, fast: 2 };
+const FRAME_TICKS = MASTER_CLOCK_HZ / 60;
+
+/** Whether rapid fire makes sense for an action: keys and triggers only. */
+export const canRepeat = (action) => /^(key|joy|both):/.test(action);
+
 /** Label of an action, for a button face. */
 export function actionLabel(action) {
     for (const [, items] of PAD_ACTIONS) for (const [id, text] of items) if (id === action) return text;
@@ -53,6 +67,9 @@ export function actionLabel(action) {
 }
 
 export class PadOutput {
+    /** Switch of rapid fire as a whole, for all pads. */
+    static rapidOn = true;
+
     /**
      * @param {FM7Browser} fm7
      * @param {(lines: number) => void} setLines  takes the joystick lines (active low)
@@ -66,6 +83,7 @@ export class PadOutput {
         this._bits = 0;
         this._dirKey = null;
         this._held = new Map();     // button -> action being held
+        this._rapid = new Map();    // button held with rapid fire -> { ticks, since, down }
     }
 
     configure(settings) {
@@ -88,7 +106,8 @@ export class PadOutput {
     _updateLines() {
         const mode = this.settings.directions;
         let low = (mode === 'joystick' || mode === 'both') ? this._bits : 0;
-        for (const action of this._held.values()) {
+        for (const [name, action] of this._held) {
+            if (this._rapid.has(name) && !this._rapid.get(name).down) continue;
             const [kind, a, b] = action.split(':');
             const trigger = kind === 'joy' ? a : kind === 'both' ? b : null;
             if (trigger) low |= trigger === '1' ? 16 : 32;
@@ -116,11 +135,39 @@ export class PadOutput {
         if (on === this._held.has(name)) return;
         // A button lets go of what it pressed, even after a new assignment.
         const action = on ? this.settings.buttons[name] || '' : this._held.get(name);
-        if (on) this._held.set(name, action); else this._held.delete(name);
+        const wasUp = this._rapid.has(name) && !this._rapid.get(name).down;
+        this._rapid.delete(name);
+        if (on) {
+            this._held.set(name, action);
+            const frames = RAPID_FRAMES[this.settings.rapid && this.settings.rapid[name]];
+            if (frames && PadOutput.rapidOn && canRepeat(action)) {
+                this._rapid.set(name, { ticks: frames * FRAME_TICKS, since: null, down: true });
+            }
+        } else {
+            this._held.delete(name);
+        }
         this._updateLines();
         const [kind, arg] = action.split(':');
-        if (kind === 'key' || kind === 'both') this._key(arg, on);
+        if (kind === 'key' || kind === 'both') { if (!wasUp) this._key(arg, on); }
         else if (kind === 'cmd') this._command(arg, on, this);
+    }
+
+    /** True while a button repeats: call step() for every frame of the machine. */
+    get repeating() { return this._rapid.size > 0; }
+
+    /** @param {number} now  the clock of the machine, in master ticks */
+    step(now) {
+        for (const [name, r] of this._rapid) {
+            // First call, or the clock went back (reset, rewind, a state loaded)
+            if (r.since === null || now < r.since) r.since = now;
+            if (now - r.since < r.ticks) continue;
+            r.since += r.ticks;
+            if (now - r.since >= r.ticks) r.since = now;
+            r.down = !r.down;
+            this._updateLines();
+            const [kind, code] = this._held.get(name).split(':');
+            if (kind !== 'joy') this._key(code, r.down);
+        }
     }
 }
 

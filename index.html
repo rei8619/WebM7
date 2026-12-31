@@ -437,6 +437,7 @@
                     <span class="tp-arrow tp-left">&#9664;</span><span class="tp-arrow tp-right">&#9654;</span>
                 </div>
                 <div class="tp-buttons">
+                    <button type="button" class="tp-key" id="tpRapid" aria-pressed="false">連射 切</button>
                     <button type="button" class="tp-btn" id="tpB">B</button>
                     <button type="button" class="tp-btn" id="tpA">A</button>
                 </div>
@@ -1332,7 +1333,7 @@
             <h2>画面のゲームパッド</h2>
             <div id="touchRows"></div>
         </section>
-        <p class="md-fine">変えた内容はすぐに保存されます。ジョイスティックは、FM-7 / FM-77 では Options の FM Sound Card を有効にすると使えます。</p>
+        <p class="md-fine">変えた内容はすぐに保存されます。連射は、キーかトリガーを割り当てたボタンで使えます。ジョイスティックは、FM-7 / FM-77 では Options の FM Sound Card を有効にすると使えます。</p>
     </div>
 </div>
 
@@ -1446,7 +1447,7 @@ import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACH
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
 import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
-         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './core/pads.js';
+         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat } from './core/pads.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import {
     GRAPH_MODE_CODES,
@@ -5365,6 +5366,7 @@ function padCommand(name, on, source) {
             : name === 'speeddown' && at === 0 ? '（これより遅くできません）' : '';
         say(`動作速度 ${fm7.speed}倍${end}`, 1500);
     }
+    else if (name === 'rapid') toggleRapid();
     else if (name === 'pause') pauseBtn.click();
     else if (name === 'states') {
         if (stateModal.classList.contains('open')) closeStateModal();
@@ -5376,6 +5378,38 @@ const touchOutput = new PadOutput(fm7, (lines) => { fm7.touchPadLines = lines; }
 const extOutput = new PadOutput(fm7, (lines) => { fm7.extPadLines = lines; }, padCommand);
 const controller = new Controller(fm7, extOutput);
 window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.releaseAll(); });
+fm7.onMachineFrame = (now) => {
+    touchOutput.step(now);
+    extOutput.step(now);
+    return touchOutput.repeating || extOutput.repeating;
+};
+
+// 連射の入・切。どのボタンを連射にするかは設定画面で選ぶ（padSections が持つ）
+const padSections = [];
+const rapidWorks = () => PadOutput.rapidOn && padSections.some((s) => s.hasRapid());
+function setRapid(on) {
+    PadOutput.rapidOn = on;
+    saveSetting('padRapid', on);
+    showRapid();
+}
+function showRapid() {
+    const btn = document.getElementById('tpRapid');
+    const on = rapidWorks();
+    btn.textContent = `連射 ${on ? '入' : '切'}`;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+}
+function toggleRapid() {
+    const on = !rapidWorks();
+    let note = '';
+    // まだどのボタンにも選んでいなければ、A を連射にする
+    if (on && !padSections.some((s) => s.hasRapid())) {
+        for (const s of padSections) s.rapidOnA();
+        note = '（Aボタン）';
+    }
+    setRapid(on);
+    say(`連射 ${on ? '入' : '切'}${note}`, 1500);
+}
 
 // 設定画面: ボタンごとに割り当てを選ぶ
 {
@@ -5395,12 +5429,22 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
     const section = (box, output, buttons, defaults, key, onApply) => {
         const rows = new Map();
         const selects = new Map();
+        const rapids = new Map();
         const addRow = (id, label, sel) => {
-            const row = document.createElement('label');
+            const row = document.createElement('div');
+            sel.setAttribute('aria-label', label);
             row.className = 'pad-row';
             const text = document.createElement('span');
             text.textContent = label;
             row.append(text, sel);
+            if (id !== 'directions') {
+                const rapid = document.createElement('select');
+                rapid.className = 'pad-rapid';
+                rapid.setAttribute('aria-label', `${label} の連射`);
+                rapid.append(...RAPID_RATES.map(([v, t]) => new Option(t, v)));
+                rapids.set(id, rapid);
+                row.append(rapid);
+            }
             rows.set(id, row);
             selects.set(id, sel);
             box.append(row);
@@ -5419,25 +5463,47 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
             addRow(String(id), label, sel);
         }
         const apply = (s) => {
-            const settings = { directions: s.directions, buttons: { ...defaults.buttons, ...s.buttons } };
+            const settings = { directions: s.directions, buttons: { ...defaults.buttons, ...s.buttons }, rapid: { ...s.rapid } };
             output.configure(settings);
+            for (const [id, sel] of rapids) {
+                sel.value = settings.rapid[id] || '';
+                sel.disabled = !canRepeat(settings.buttons[id]);
+            }
             for (const [id, sel] of selects) sel.value = id === 'directions' ? settings.directions : settings.buttons[id];
             if (onApply) onApply(settings);
         };
-        box.addEventListener('change', () => {
-            const s = { directions: dirs.value, buttons: {} };
+        const read = () => {
+            const s = { directions: dirs.value, buttons: {}, rapid: {} };
             for (const [id, sel] of selects) if (id !== 'directions') s.buttons[id] = sel.value;
+            for (const [id, sel] of rapids) if (sel.value && canRepeat(s.buttons[id])) s.rapid[id] = sel.value;
+            return s;
+        };
+        const store = () => {
+            const s = read();
             apply(s);
             saveSetting(key, s);
+            showRapid();
+        };
+        box.addEventListener('change', (e) => {
+            store();
+            // 連射を選んだのに全体が「切」のままだと効かないので、入れる
+            if (e.target.classList.contains('pad-rapid') && e.target.value) setRapid(true);
+        });
+        padSections.push({
+            hasRapid: () => Object.keys(read().rapid).length > 0,
+            rapidOnA: () => {
+                const sel = rapids.get(String(buttons[0][0]));
+                if (!sel.disabled) { sel.value = 'mid'; store(); }
+            },
         });
         const reset = document.createElement('button');
         reset.type = 'button';
         reset.className = 'pad-reset';
         reset.textContent = '最初の割り当てに戻す';
-        reset.addEventListener('click', () => { apply(defaults); saveSetting(key, defaults); });
+        reset.addEventListener('click', () => { apply(defaults); saveSetting(key, defaults); showRapid(); });
         box.append(reset);
         apply(defaults);
-        loadSetting(key).then((s) => { if (s) apply(upgrade(s)); });
+        loadSetting(key).then((s) => { if (s) { apply(upgrade(s)); showRapid(); } });
         return rows;
     };
 
@@ -5449,6 +5515,9 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
             el.style.visibility = s.buttons[id] ? '' : 'hidden';
         }
     });
+
+    loadSetting('padRapid').then((on) => { if (on === false) { PadOutput.rapidOn = false; showRapid(); } });
+    document.getElementById('tpRapid').addEventListener('click', toggleRapid);
 
     const showStatus = () => {
         statusEl.textContent = controller.name

@@ -82,6 +82,9 @@ export class FM7Browser extends FM7 {
         // connector it is assigned to, or on connector 1.
         this.extPadLines  = 0xFF;
         this.mappedPad    = null;
+        // Called with the machine's clock before every frame of the machine;
+        // true when it has to be on time at more than x1 as well.
+        this.onMachineFrame = null;
         // What wakeAudio() saw of each AudioContext the last time
         this._audioSeen   = new WeakMap();
 
@@ -321,6 +324,17 @@ export class FM7Browser extends FM7 {
     /** Speed reached over the last second, or null while not measured. */
     get measuredSpeed() { return this._measuredSpeed; }
 
+    /** Run `us` microseconds, in steps when the pads want to be on time. */
+    _runInFrames(us, whole) {
+        let left = us;
+        while (left > 0) {
+            const steps = this.onMachineFrame && this.onMachineFrame(this.scheduler.elapsedTicks);
+            const slice = steps && !whole ? Math.min(FAST_SLICE_US, left) : left;
+            this.scheduler.runFor(slice);
+            left -= slice;
+        }
+    }
+
     /**
      * Run one frame faster than the real machine. The part that keeps x1 is
      * always run; the rest stops when the frame's time budget is used up.
@@ -333,6 +347,7 @@ export class FM7Browser extends FM7 {
         let done = 0;
         while (done < goal && !this.halted) {
             const slice = Math.min(FAST_SLICE_US, goal - done);
+            if (this.onMachineFrame) this.onMachineFrame(this.scheduler.elapsedTicks);
             this.scheduler.runFor(slice);
             done += slice;
             if (done >= base && performance.now() >= deadline) break;
@@ -370,7 +385,7 @@ export class FM7Browser extends FM7 {
             } else if (cmtTurbo > 1 || this._speed <= 1) {
                 // The tape speed-up does not add to the selected speed.
                 const us = Math.round(simMs * 1000 * (cmtTurbo > 1 ? cmtTurbo : this._speed));
-                this.scheduler.runFor(us);
+                this._runInFrames(us, cmtTurbo > 1);
                 this._speedSimUs += us;
             } else {
                 this._speedSimUs += this._runFast(simMs, this._speed);
