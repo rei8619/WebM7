@@ -703,7 +703,26 @@ function showKeyboard(on) {
     document.body.classList.toggle('typing', on);
     $('show-keyboard').textContent = on ? 'キーボードを閉じる' : 'キーボードを出す';
     if (on) closeSheet();
+    showSwitch();
 }
+function showSwitch() {
+    const typing = !$('keyboard').hidden;
+    $('use-keyboard').setAttribute('aria-pressed', typing);
+    $('use-pad').setAttribute('aria-pressed', !typing && settings.pad);
+}
+/** The pad or the keyboard; the one that is there already goes away. */
+function useControls(which) {
+    const typing = !$('keyboard').hidden, now = typing ? 'keyboard' : settings.pad ? 'pad' : '';
+    const next = now === which ? '' : which;
+    touchOut.releaseAll();
+    if (next !== 'keyboard') settings.pad = next === 'pad';
+    saveSettings();
+    look();
+    showKeyboard(next === 'keyboard');
+    fillSettings();
+}
+$('use-pad').onclick = () => useControls('pad');
+$('use-keyboard').onclick = () => useControls('keyboard');
 
 const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet') && !e.target.closest('button');
 const downNow = new Set();
@@ -932,7 +951,7 @@ const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings
 change('volume', (e) => { settings.volume = +e.value; }, volumes);
 change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
 change('mouse-speed', (e) => { settings.mouse = +e.value; });
-const look = () => { document.body.classList.toggle('no-pad', !settings.pad); $('canvas').classList.toggle('smooth', settings.smooth); };
+const look = () => { showSwitch(); document.body.classList.toggle('no-pad', !settings.pad); $('canvas').classList.toggle('smooth', settings.smooth); };
 change('show-pad', (e) => { settings.pad = e.checked; }, look);
 change('smooth', (e) => { settings.smooth = e.checked; }, look);
 const again = (o) => {
