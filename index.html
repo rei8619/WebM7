@@ -5135,6 +5135,22 @@ fm7.onRewind = (seconds, oldest) => {
     else say(`⏪ ${seconds.toFixed(1)}秒 戻しました${oldest ? '（これより前はありません）' : ''}`);
 };
 
+// 音はユーザーの操作の中でしか始められないので、操作のたびに確かめる。
+// 一時停止中は、わざと止めているので起こさない
+for (const type of ['touchend', 'pointerup', 'click', 'keydown']) {
+    window.addEventListener(type, () => { if (emuState !== 'paused') fm7.wakeAudio(); }, { capture: true, passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && emuState === 'running') fm7.wakeAudio(false);
+});
+{
+    let waited = 0;
+    setInterval(() => {
+        waited = fm7.audioBlocked && !document.hidden ? waited + 1 : 0;
+        if (waited === 2) say('🔇 画面に触れると音が出ます', 4000);
+    }, 1000);
+}
+
 // ボタンとコントローラーのどれかが押している間、巻き戻す
 const rewindHolders = new Set();
 function holdRewind(source, on) {

@@ -82,6 +82,8 @@ export class FM7Browser extends FM7 {
         // connector it is assigned to, or on connector 1.
         this.extPadLines  = 0xFF;
         this.mappedPad    = null;
+        // What wakeAudio() saw of each AudioContext the last time
+        this._audioSeen   = new WeakMap();
 
         this._wireBrowserKeyboard();
         this._wireGamepad();
@@ -100,19 +102,6 @@ export class FM7Browser extends FM7 {
         // Bind keyboard events to document
         // The configurable BREAK key is checked first; other keys go to the keyboard encoder.
         this._keyDownHandler = (e) => {
-            // Start / resume audio on first user gesture
-            if (!this.psg._audioCtx) {
-                this.psg.startAudio();
-            } else {
-                this.psg.resumeAudio();
-            }
-            if (!this.opn._audioCtx) {
-                this.opn.startAudio();
-            } else {
-                this.opn.resumeAudio();
-            }
-            this.driveNoise.init(this.psg._audioCtx);
-
             if (this._breakKeyCodes.includes(e.code)) {
                 e.preventDefault();
                 if (e.repeat) {
@@ -147,6 +136,61 @@ export class FM7Browser extends FM7 {
         };
         window.addEventListener('blur', this._blurHandler);
         document.addEventListener('visibilitychange', this._visHandler);
+    }
+
+    // =========================================================================
+    // Audio start
+    // =========================================================================
+
+    /**
+     * Start or resume the sound. Phones allow it only inside a user gesture
+     * (the end of a touch, a click, a key), so the host calls this from every
+     * one: the power switch turns the machine on only after some waiting,
+     * and the system can take the sound away at any time.
+     *
+     * @param {boolean} gesture - false when called outside a gesture
+     */
+    wakeAudio(gesture = true) {
+        // iOS: sound also with the ring switch on silent
+        if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+            try { navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+        }
+        if (!gesture && !this.psg._audioCtx) return;
+        for (const chip of [this.psg, this.opn]) {
+            if (gesture && this._audioIsStuck(chip._audioCtx)) {
+                if (chip === this.psg) {
+                    this._toneOff();
+                    this.driveNoise.detach();
+                }
+                chip.stopAudio();
+            }
+            if (!chip._audioCtx) chip.startAudio();
+            chip.resumeAudio();
+        }
+        this.driveNoise.init(this.psg._audioCtx);
+    }
+
+    /**
+     * True for a context that has to be replaced: it stayed silent though an
+     * earlier gesture resumed it, or it says it runs while its clock stands.
+     */
+    _audioIsStuck(ctx) {
+        if (!ctx) return false;
+        if (ctx.state === 'closed') return true;
+        const now = performance.now();
+        const running = ctx.state === 'running';
+        const seen = this._audioSeen.get(ctx);
+        if (!seen || seen.running !== running || seen.time !== ctx.currentTime) {
+            this._audioSeen.set(ctx, { running, time: ctx.currentTime, at: now });
+            return false;
+        }
+        return now - seen.at > 1000;
+    }
+
+    /** True while the machine runs but the browser holds the sound back. */
+    get audioBlocked() {
+        const ctx = this.psg._audioCtx;
+        return this._running && (!ctx || ctx.state !== 'running');
     }
 
     // =========================================================================

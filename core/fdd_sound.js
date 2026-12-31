@@ -119,6 +119,14 @@ export class DriveNoiseSynth {
         this._initWith(audioCtx);
     }
 
+    /** Let go of the AudioContext; init() takes the next one. */
+    detach() {
+        this._stopMotor();
+        this._audioCtx = this._masterGain = this._noiseBuffer = null;
+        this._scheduledUntil = 0;
+        this._lastHeadLoadTime = -1;
+    }
+
     /** Ensure AudioContext exists (creates one if needed, e.g. for insert/eject while powered off) */
     _ensureAudioCtx() {
         if (this._audioCtx) return true;

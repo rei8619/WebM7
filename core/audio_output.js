@@ -11,6 +11,16 @@ import { OPN } from './opn.js';
 
 const SAMPLE_RATE = 44100;   // must match the core's sample rate (psg.js / opn.js)
 
+/**
+ * Resume a context that does not run. Besides 'suspended', iOS has
+ * 'interrupted': after a call, or when the page comes back from behind.
+ */
+function resumeContext(ctx) {
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+    const done = ctx.resume();
+    if (done) done.catch(() => {});     // refused outside a user gesture
+}
+
 export class WebPSG extends PSG {
     /**
      * Initialise the AudioContext.  Must be called from a user-gesture
@@ -63,9 +73,7 @@ export class WebPSG extends PSG {
 
     /** Resume a suspended AudioContext (call from user gesture). */
     resumeAudio() {
-        if (this._audioCtx && this._audioCtx.state === 'suspended') {
-            this._audioCtx.resume();
-        }
+        resumeContext(this._audioCtx);
     }
 
     stopAudio() {
@@ -131,9 +139,7 @@ export class WebOPN extends OPN {
     }
 
     resumeAudio() {
-        if (this._audioCtx && this._audioCtx.state === 'suspended') {
-            this._audioCtx.resume();
-        }
+        resumeContext(this._audioCtx);
     }
 
     stopAudio() {
