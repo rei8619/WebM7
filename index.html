@@ -4,12 +4,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>WebM7</title>
+<title>WebM7 改造版（非公式）</title>
 <!-- PWA (all paths relative so it works under any GitHub Pages base path) -->
 <meta name="theme-color" content="#131316">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="WebM7">
+<meta name="apple-mobile-web-app-title" content="WebM7改造版">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -20,7 +20,7 @@
 
 <header class="app-header">
     <div class="app-header-inner">
-        <div class="app-brand">WebM7</div>
+        <div class="app-brand">WebM7<span class="app-mod">非公式改造版</span></div>
         <h1 class="site-title" id="siteTitle">WebM7 — FM-7 Web Simulator</h1>
         <div class="machine-tabs" id="machineTabs" role="tablist" aria-label="機種選択">
             <button type="button" class="machine-tab" data-machine="fm7" role="tab">FM-7</button>
@@ -1043,7 +1043,8 @@
         <a href="https://x.com/7032" target="_blank" rel="noopener" title="X (Twitter)">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
         </a>
-        <a href="https://github.com/7032JP/WebM7" target="_blank" rel="noopener" class="footer-repo">Source on GitHub</a>
+        <a href="https://github.com/7032JP/WebM7" target="_blank" rel="noopener" class="footer-repo">元の WebM7（7032 氏）</a>
+        <a href="https://github.com/rei8619/WebM7" target="_blank" rel="noopener" class="footer-repo">改造版のソース</a>
     </div>
 </div>
 
@@ -1331,6 +1332,22 @@
 
         <h1>クレジット</h1>
 
+        <h2>この改造版について</h2>
+        <p class="md-note" style="font-size:0.85em;">これは、7032 / Naomitsu Tsugiiwa 氏の <a href="https://github.com/7032JP/WebM7" target="_blank" rel="noopener">WebM7</a> を元にした、<strong>非公式の改造版</strong>です。元の作者が作成・承認したものではありません。この改造版の不具合を、元の作者に問い合わせないでください。</p>
+        <p class="md-note" style="font-size:0.85em;">追加した機能: 速度調整、ステートセーブ、続きからの再開、巻き戻し、ゲームパッド。FM 音源部（<code>core/opn.js</code>）と互換 ROM は、元の WebM7 から変更していません。無料で配布しています。市販ゲームと純正 ROM は含みません。</p>
+        <p class="md-note" style="font-size:0.85em;">ライセンスの原文:</p>
+        <ul class="md-note" style="font-size:0.85em;">
+        <li><a href="LICENSE" download>WebM7 の MIT License</a>（<code>LICENSE</code>）</li>
+        <li><a href="LICENSE-MIT.md" download>ライセンスの区分</a>（<code>LICENSE-MIT.md</code>）</li>
+        <li><a href="LICENSE-fmgen.md" download>FM 音源部の説明</a>（<code>LICENSE-fmgen.md</code>）</li>
+        <li><a href="core/fmgen_readme.txt" download>fmgen の原文（Shift_JIS）</a>（<code>core/fmgen_readme.txt</code>）</li>
+        <li><a href="LICENSE-AltROMs.md" download>互換 ROM の説明</a>（<code>LICENSE-AltROMs.md</code>）</li>
+        <li><a href="assets/altroms/LICENSE" download>互換 ROM の MIT License</a>（<code>assets/altroms/LICENSE</code>）</li>
+        <li><a href="assets/altroms/LICENSE-MIT.md" download>互換 ROM の適用範囲</a>（<code>assets/altroms/LICENSE-MIT.md</code>）</li>
+        <li><a href="assets/altroms/LICENSE-FONT.md" download>漢字フォントの原文</a>（<code>assets/altroms/LICENSE-FONT.md</code>）</li>
+        <li><a href="LICENSE-Shinonome.md" download>漢字フォントの説明</a>（<code>LICENSE-Shinonome.md</code>）</li>
+        </ul>
+
         <h2>同梱互換 ROM セット</h2>
         <p class="md-note" style="font-size:0.85em;">本シミュレータには、独立実装の互換 ROM セット（本体は MIT License）を同梱しており、既定ではこの互換 ROM セットで動作します。
         ROM 本体と併せてライセンス文（LICENSE・その適用範囲を記した LICENSE-MIT.md）・同梱フォントの由来と原ライセンス文（LICENSE-FONT.md）・利用条件と来歴、字形の区分の詳細（docs/LEGAL.md）・検証用ハッシュ（SHA256SUMS）・説明（README.md）を
@@ -1563,7 +1580,7 @@ function updateMachineType() {
         [MACHINE_FM77AV40]:   'WebM7 — FM77AV40 Web Simulator',
         [MACHINE_FM77AV40EX]: 'WebM7 — FM77AV40EX / FM77AV40SX Web Simulator',
     };
-    siteTitle.textContent = titles[model] || titles[MACHINE_FM7];
+    siteTitle.textContent = (titles[model] || titles[MACHINE_FM7]) + '（非公式改造版）';
 
     // Capability badges: light up what the selected machine has as a product.
     // Not all of these follow the core feature flags.

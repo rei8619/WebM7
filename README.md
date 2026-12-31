@@ -1,7 +1,11 @@
-# WebM7 — FM-7 / FM77AV シリーズ Web Simulator
+# WebM7 — FM-7 / FM77AV シリーズ Web Simulator（非公式改造版）
+
+> **これは、7032 / Naomitsu Tsugiiwa 氏の [WebM7](https://github.com/7032JP/WebM7) を元にした非公式の改造版です。** 元の作者が作成・承認したものではありません。この改造版の不具合を、元の作者に問い合わせないでください。
+>
+> 追加した機能: 速度調整、ステートセーブ、続きからの再開、巻き戻し、タッチ端末用のゲームパッド。FM 音源部（`core/opn.js`）と同梱の互換 ROM は変更していません。無料で配布し、市販ゲームと純正 ROM は含みません。ライセンスは元の WebM7 のまま（[LICENSE](LICENSE)・[LICENSE-MIT.md](LICENSE-MIT.md)・[LICENSE-fmgen.md](LICENSE-fmgen.md)・[LICENSE-AltROMs.md](LICENSE-AltROMs.md)・[LICENSE-Shinonome.md](LICENSE-Shinonome.md)）です。
 
 ブラウザ上で動く FM-7 / FM77AV シリーズ（FM-7 / FM-77 / FM77AV / FM77AV20 / FM77AV20EX / FM77AV40 / FM77AV40EX/SX）のシミュレータです。
-GitHub Pages で動くページは https://7032jp.github.io/WebM7/ になります。
+元の WebM7 のページは https://7032jp.github.io/WebM7/ です。
 
 WebM7 は、ブラウザで FM-7 系の動作を体験し、対応ソフトウェアの開発・検証に利用できるシミュレータです。
 

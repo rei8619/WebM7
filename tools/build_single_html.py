@@ -19,6 +19,10 @@ def file_url(rel):
     return data_url(p.read_bytes(), p.suffix)
 
 
+def octets(rel):
+    return 'data:application/octet-stream;base64,' + base64.b64encode((ROOT / rel).read_bytes()).decode()
+
+
 def fix_imports(src):
     return re.sub(r"""(from\s+|^import\s+)(['"])\./(?:core/)?([\w.]+\.js)\2""",
                   r'\1\2m7/\3\2', src, flags=re.M)
@@ -34,13 +38,7 @@ for p in sorted((ROOT / 'core').glob('*.js')):
 
 files = {str(p.relative_to(ROOT).as_posix()): file_url(p.relative_to(ROOT))
          for pat in ('assets/altroms/*.rom', '*.md', 'docs/*.md') for p in ROOT.glob(pat)}
-notices = '\n\n'.join(
-    f'===== {n} =====\n' + (ROOT / n).read_bytes().decode('cp932' if 'fmgen_readme' in n else 'utf-8')
-    for n in ('LICENSE', 'LICENSE-fmgen.md', 'core/fmgen_readme.txt', 'assets/altroms/LICENSE',
-              'assets/altroms/LICENSE-MIT.md', 'assets/altroms/LICENSE-FONT.md'))
-
-head = ('<script type="text/plain" id="licenses">\n' + notices.replace('</script', '<\\/script') + '\n</script>\n'
-        + '<script type="importmap">' + json.dumps({'imports': imports}) + '</script>\n'
+head = ('<script type="importmap">' + json.dumps({'imports': imports}) + '</script>\n'
         + '<script>globalThis.M7_WORKLET_URL=' + json.dumps(file_url('core/audio-worklet-processor.js'))
         + ';(()=>{const F=' + json.dumps(files) + ',f=globalThis.fetch;'
         'globalThis.fetch=(u,o)=>{const k=String(u).split("?")[0].replace(/^\\.\\//,"");'
@@ -59,6 +57,9 @@ html = re.sub(r'(<(?:link|img)[^>]*?(?:href|src)=")((?:icons|docs/images)/[\w./-
               lambda m: m[1] + file_url(m[2]) + '"', html)
 html = html.replace('<script type="module" src="core/softkbd.js"></script>',
                     '<script type="module">import "m7/softkbd.js";</script>')
+# Licence files stay byte for byte as they are; the links save them.
+html = re.sub(r'<a href="((?:core/|assets/altroms/)?(?:LICENSE[\w.-]*|fmgen_readme\.txt))" download>',
+              lambda m: f'<a href="{octets(m[1])}" download="{m[1].replace("/", "_")}">', html)
 html = fix_imports(html)
 html = re.sub(r'(<head[^>]*>\n?)', lambda m: m[1] + '<meta charset="utf-8">\n' + head, html, count=1)
 out = pathlib.Path(sys.argv[1])
