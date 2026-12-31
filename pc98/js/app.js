@@ -420,10 +420,10 @@ async function insert(kind, drive, id) {
         return;
     }
     if (id) await loadDisk(machine, id);
-    if (kind === 'cd') { machine.setCd(id); toast(id ? 'CDを入れました' : 'CDを出しました'); refresh(); return; }
+    if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh(); return; }
     for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
     if (id) machine.setFdd(drive, id);
-    toast(id ? `FD${drive + 1}に入れました` : `FD${drive + 1}から出しました`);
+    toast(id ? `FD${drive + 1}に入れました：${(await store.get('disks', id)).name}` : `FD${drive + 1}から出しました`);
     refresh();
 }
 
@@ -713,6 +713,14 @@ async function showDisks() {
     showFolder();
     const [list, changed] = [await store.all('disks'), new Set()];
     for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
+    const names = new Map(list.map(([id, d]) => [id, d.name]));
+    $('drives').replaceChildren(...[['FD1', 'fdd', 0], ['FD2', 'fdd', 1], ['HD1', 'hdd', 0], ['HD2', 'hdd', 1], ['CD', 'cd', 0]].flatMap(([label, kind, i]) => {
+        const id = settings.drives[kind][i];
+        if (!id && kind !== 'fdd') return [];
+        const p = el('p');
+        p.append(el('b', label), el('span', (id && names.get(id)) || '（空）'));
+        return [p];
+    }));
     list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
     const box = $('disk-list');
     box.replaceChildren(...list.map(([id, d]) => {

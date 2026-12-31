@@ -128,3 +128,7 @@ body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pa
   .kbd-page + .kbd-page, #keyboard.ten .kbd-page + .kbd-page { display: block; flex: 1 1 0; } .kbd-bar .swap { display: none; }
 }
 #sheet input[type=number] { background: var(--key); border: 1px solid var(--line); border-radius: 8px; padding: 8px; width: 8em; font-size: 16px; }
+/* What is in the drives: the whole name, however long */
+#drives p { display: flex; gap: 10px; margin: 4px 0; } #drives b { flex: none; width: 2.6em; color: var(--on); } #drives span { overflow-wrap: anywhere; min-width: 0; }
+#start button { max-width: 92%; overflow-wrap: anywhere; }
+#toast { max-width: 94%; overflow-wrap: anywhere; }
