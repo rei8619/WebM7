@@ -19,7 +19,7 @@ const el = (tag, text = '', props = {}) => Object.assign(document.createElement(
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
-    midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
+    midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, lines: 255, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
     rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
@@ -109,6 +109,7 @@ async function findGame(known) {
 /** Volume of each source for the machine, with what the game's own settings say */
 const mixNow = () => SOURCES.map(([key]) => ({ ...MIX_DEFAULTS, ...options.mix })[key]);
 const applyMix = () => { if (machine) machine.setMix(mixNow()); };
+const applyLines = () => { if (machine) { machine.setLines(settings.lines); if (!running || stopped()) { machine.frame(true); draw(); } } };
 /** The user chose something: remember it for this game, or for all when there is no disk. */
 function setOptions(change) {
     options = { ...options, ...change };
@@ -146,6 +147,7 @@ async function machineFor(config) {
     m.stamp = fileStamp;
     m.onDiskChange = diskChanged;
     m.setMix(mixNow());
+    m.setLines(settings.lines);
     machine = m;
     keys.machine = m;
     played = undefined;
@@ -337,13 +339,30 @@ const speedNow = () => (fastBy.size ? settings.fast : settings.speed);
 const LOAD_SPEED = 8, LOAD_FRAMES = 20;
 let loading = 0;
 
+/**
+ * The picture is made larger by a whole number, more than the screen shows, and the browser brings it to size.
+ * Straight to a size like 2.55 times, some dots were wider than others: stripes in every shaded area.
+ */
+const plain = document.createElement('canvas'), plainContext = plain.getContext('2d', { alpha: false });
+let times = 1;
 function draw() {
     const p = machine.picture();
-    if (!p) return;
-    const c = $('canvas');
-    if (c.height !== p.height) c.height = p.height;
-    context.putImageData(new ImageData(p.data, p.stride, p.height), 0, 0);
+    if (p) {
+        plain.width = p.stride; plain.height = p.height;
+        plainContext.putImageData(new ImageData(p.data, p.stride, p.height), 0, 0);
+        paint();
+    }
 }
+function paint() {
+    const c = $('canvas'), n = settings.smooth ? 1 : times, w = plain.width * n, h = plain.height * n;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    context.imageSmoothingEnabled = false;
+    context.drawImage(plain, 0, 0, w, h);
+}
+new ResizeObserver(() => {
+    const n = Math.max(1, Math.min(5, Math.ceil($('canvas').clientWidth * devicePixelRatio / 640 - 0.01)));
+    if (n !== times) { times = n; if (machine) paint(); }
+}).observe($('canvas'));
 function play() {
     $('start').hidden = true;
     if (running) return;
@@ -389,6 +408,14 @@ function paceText() {
  */
 let standing = '';
 function stand(why) { if (running && !paused) { standing = why; pauseLooks(); } }
+/** A press goes on with the game. eat: the game does not hear of it, nor of what else the same press does. */
+let eating = false;
+function begin(eat) {
+    if (!standing) return eating && !!eat;
+    goOn();
+    if (eat) { eating = true; queueMicrotask(() => { eating = false; }); }
+    return !!eat;
+}
 function goOn() { if (standing) { standing = ''; pauseLooks(); } }
 /** The game waits while a menu is open. Not behind the page of the sound: that is set by ear. */
 const inMenu = () => !$('sheet').hidden && sheetPage !== 'midi';
@@ -886,7 +913,7 @@ async function loadState(key, label) {
 
 const mouse = { x: 0, y: 0, buttons: 0, ends: [] };
 function mouseButton(n, on) {
-    if (on) goOn();
+    if (on && begin(true)) return;
     mouse.buttons = on ? mouse.buttons | n : mouse.buttons & ~n;
     sendMouse(0, 0);
 }
@@ -1126,8 +1153,15 @@ function command(name, on, source) {
         saveSettings(); fillSettings(); banner(); toast(`速度 ${settings.speed}倍`);
     }
 }
-let lines = [0xFF, 0xFF];
-const joystick = (n) => (v) => { if (~v & lines[n]) goOn(); lines[n] = v; if (machine) machine.joy(lines[0] & lines[1]); };
+let lines = [0xFF, 0xFF], pressed = [0xFF, 0xFF], unheard = [0, 0];      // unheard: triggers that only went on with the game
+const joystick = (n) => (v) => {
+    const fresh = ~v & pressed[n] & 0xFF;
+    if (fresh && begin(fresh & 0x30)) unheard[n] |= fresh & 0x30;
+    pressed[n] = v;
+    unheard[n] &= ~v;
+    lines[n] = v | unheard[n];
+    if (machine) machine.joy(lines[0] & lines[1]);
+};
 const touchOut = new PadOutput(keys, joystick(0), command, mouseButton);
 const controllerOut = new PadOutput(keys, joystick(1), command, mouseButton);
 const controller = new Controller(controllerOut);
@@ -1476,6 +1510,7 @@ function fillSettings() {
     if (freeClock) $('clock').value = 'free';
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
+    $('lines').value = String(settings.lines);
     $('stand-after').checked = !!settings.standAfter;
     $('quickload').checked = !!options.quickload;
     $('opening').value = String(options.opening ?? 'auto');
@@ -1487,6 +1522,7 @@ function fillSettings() {
     fillSound();
 }
 const change = (id, take, after) => { $(id).addEventListener($(id).type === 'range' ? 'input' : 'change', () => { take($(id)); saveSettings(); if (after) after(); }); };
+change('lines', (e) => { settings.lines = +e.value; }, applyLines);
 change('stand-after', (e) => { settings.standAfter = e.checked; });
 change('speed', (e) => { settings.speed = +e.value; }, banner);
 change('fast-speed', (e) => { settings.fast = +e.value; });
@@ -1496,7 +1532,7 @@ change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
 change('mouse-speed', (e) => { settings.mouse = +e.value; });
 const look = () => { showSwitch(); document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
 change('show-pad', (e) => { setMode(e.checked ? 'pad' : ''); rememberMode(); }, look);
-change('smooth', (e) => { settings.smooth = e.checked; }, look);
+change('smooth', (e) => { settings.smooth = e.checked; }, () => { look(); if (machine) paint(); });
 const again = (o) => {
     setOptions(o);
     fillSettings();
@@ -1572,7 +1608,8 @@ const controllerRows = () => assignments('controller-settings', 'controller', CO
 controllerRows();
 {
     const press = keys.press.bind(keys);
-    keys.press = (name) => { goOn(); press(name); };
+    const ways = /^(Arrow(Up|Down|Left|Right)|Numpad[1-9])$/;
+    keys.press = (name) => { if (!begin(!ways.test(name))) press(name); };
     // A touch on the picture only starts it: the game does not see it.
     for (const type of ['pointerdown', 'touchstart']) $('screen').addEventListener(type, (e) => {
         if (!standing || e.target.closest('button')) return;

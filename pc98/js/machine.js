@@ -131,6 +131,8 @@ export class Machine {
         percents.forEach((v, i) => this.mod._w98_volume(i, v));
         this.mod._w98_volumes();
     }
+    /** How bright the lines are that games of 200 lines leave out: 255 = filled, 0 = black. No part of a state either. */
+    setLines(light) { this.mod._w98_lines(light); }
     reset(opening = null) {
         this.jumps = (this.jumps || 0) + 1;      // what was in the memory is another now
         this._openingEnds();

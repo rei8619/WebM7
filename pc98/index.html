@@ -99,6 +99,8 @@
       <p class="hint">「マウス」を押すと、画面の下でも同じ操作ができます。「左」を押したままなぞるとドラッグです。パッドとマウスのどちらを使うかは、ゲームごとに覚えます。</p>
       <label><input type="checkbox" id="show-pad"> 画面のゲームパッドを出す</label>
       <label><input type="checkbox" id="smooth"> 画面をなめらかに拡大する</label>
+      <label>横線（走査線） <select id="lines"><option value="255">なし（すき間を埋める）</option><option value="128">薄く出す</option><option value="0">黒く出す</option></select></label>
+      <p class="hint">200ラインのゲームは、本体が1行おきにしか絵を出しません。「なし」はそのすき間を上の行と同じ色で埋めます。</p>
       <label><input type="checkbox" id="stand-after"> ロードと巻き戻しの後は、ボタンを押すまで止めておく</label>
       <p class="hint">メニューを開いている間と、使っていたコントローラーの接続が切れた時は、いつも自動で止まります。「音」だけは、聞きながら調整できるように動いたままです。</p>
       <label><input type="checkbox" id="rapid"> 連射を使う</label>

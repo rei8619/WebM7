@@ -25,6 +25,7 @@
 #include "sound/beep.h"
 #include "sound/tms3631.h"
 #include "scrndraw.h"
+#include "palettes.h"
 #include "s98.h"
 #include "fdd/diskdrv.h"
 #include "fdd/fddfile.h"
@@ -326,6 +327,14 @@ API void w98_reset(void) {
 
 /* The text of the screen: 80 x 25 words, characters in the machine's codes. */
 API const UINT8 *w98_text(void) { return mem + 0xa0000; }
+/* Games of 200 lines leave every other line of the screen empty. light: how bright those are, 0 to 255 (255 = as the line above). */
+API void w98_lines(int light) {
+	np2cfg.skipline = light > 0;
+	np2cfg.skiplight = (UINT16)light;
+	pal_makeskiptable();
+	pal_change(1);
+	scrndraw_redraw();
+}
 /* The memory, for looking at values and holding them: the first 640 KB, and what lies above 1 MB. */
 API UINT8 *w98_ram(void) { return mem; }
 API UINT8 *w98_ext(void) { return CPU_EXTMEM; }
