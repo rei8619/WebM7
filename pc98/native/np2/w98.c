@@ -264,6 +264,9 @@ static void volumes_init(void) {
 	np2cfg.MOTORVOL = 0;
 	np2cfg.usefd144 = 1;		/* drives that read 1.44 MB disks too, as in Neko Project II kai */
 }
+/* PCM that games play on the SSG: smooth, and with the volume of the PCM. No part of a state. */
+extern void w98_cleanset(int on, int vol);
+static int s_clean, s_cleanvol = 100;
 API void w98_volumes(void) {
 	UINT i;
 	sound_sync();
@@ -286,6 +289,7 @@ API void w98_volumes(void) {
 	tms3631_setvol(np2cfg.vol14);
 	amd98_setvol(np2cfg.vol_rhythm);
 	fddmtrsnd_setvol(np2cfg.MOTORVOL);
+	w98_cleanset(s_clean, s_volbase[V_SSG] * s_cleanvol / 100);
 }
 API void w98_volume(int which, int percent) {
 	int v;
@@ -297,11 +301,12 @@ API void w98_volume(int which, int percent) {
 		case V_SSG: np2cfg.vol_ssg = (UINT8)v; break;
 		case V_RHYTHM: np2cfg.vol_rhythm = (UINT8)v; break;
 		case V_ADPCM: np2cfg.vol_adpcm = (UINT8)v; break;
-		case V_PCM: np2cfg.vol_pcm = (UINT8)v; break;
+		case V_PCM: np2cfg.vol_pcm = (UINT8)v; s_cleanvol = percent; break;
 		case V_BEEP: w98_beep = v; break;
 		case V_DRIVE: np2cfg.MOTORVOL = (UINT8)v; break;
 	}
 }
+API void w98_clean(int on) { s_clean = on; w98_volumes(); }
 /* PC-9801-14: left, right, and the four registers, 0 to 15 each */
 API void w98_volume14(int which, int v) { if (which >= 0 && which < 6) np2cfg.vol14[which] = (UINT8)(v & 15); }
 

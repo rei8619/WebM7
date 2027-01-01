@@ -544,7 +544,7 @@ index 41bc1c4..5df8a2e 100644
  		pos12 += cs->step12;
  	} while(--count);
 diff --git a/src/sound/opna.c b/src/sound/opna.c
-index 8ab7136..aa3e2cf 100644
+index 8ab7136..db403ea 100644
 --- a/src/sound/opna.c
 +++ b/src/sound/opna.c
 @@ -2,6 +2,10 @@
@@ -558,7 +558,7 @@ index 8ab7136..aa3e2cf 100644
  
  #include "compiler.h"
  #include "opna.h"
-@@ -11,16 +15,83 @@
+@@ -11,16 +15,96 @@
  #include "sound.h"
  #include "s98.h"
  #include "generic/keydisp.h"
@@ -632,6 +632,19 @@ index 8ab7136..aa3e2cf 100644
 +}
 +#endif	/* SUPPORT_FMGEN */
 +
++#include "w98clean.h"
++
++static void clean_resend(POPNA opna, int ch)
++{
++	psggen_setreg(&opna->psg, 8 + ch, clean_engine(opna, ch));
++#if defined(SUPPORT_FMGEN)
++	if ((enable_fmgen) && (opna->fmgen))
++	{
++		OPNA_SetReg(opna->fmgen, 8 + ch, clean_engine(opna, ch));
++	}
++#endif
++}
++
  /**
   * Initialize instance
   * @param[in] opna The instance
@@ -642,7 +655,7 @@ index 8ab7136..aa3e2cf 100644
  	memset(opna, 0, sizeof(*opna));
  }
  
-@@ -30,6 +101,11 @@ void opna_construct(POPNA opna)
+@@ -30,6 +114,11 @@ void opna_construct(POPNA opna)
   */
  void opna_destruct(POPNA opna)
  {
@@ -654,7 +667,7 @@ index 8ab7136..aa3e2cf 100644
  }
  
  /**
-@@ -40,6 +116,23 @@ void opna_destruct(POPNA opna)
+@@ -40,6 +129,23 @@ void opna_destruct(POPNA opna)
  void opna_reset(POPNA opna, REG8 cCaps)
  {
  	UINT i;
@@ -678,7 +691,7 @@ index 8ab7136..aa3e2cf 100644
  
  	memset(&opna->s, 0, sizeof(opna->s));
  	opna->s.adpcmmask = ~(0x1c);
-@@ -58,11 +151,46 @@ void opna_reset(POPNA opna, REG8 cCaps)
+@@ -58,11 +164,46 @@ void opna_reset(POPNA opna, REG8 cCaps)
  	{
  		opna->s.keyreg[i] = i & 7;
  	}
@@ -725,7 +738,7 @@ index 8ab7136..aa3e2cf 100644
  }
  
  /**
-@@ -112,12 +240,62 @@ static void restore(POPNA opna)
+@@ -112,12 +253,62 @@ static void restore(POPNA opna)
  		}
  		writeRegister(opna, 0x28, opna->s.keyreg[i]);
  	}
@@ -788,7 +801,7 @@ index 8ab7136..aa3e2cf 100644
  
  	// Rhythm
  	writeRegister(opna, 0x11, opna->s.reg[0x11]);
-@@ -125,6 +303,15 @@ static void restore(POPNA opna)
+@@ -125,6 +316,15 @@ static void restore(POPNA opna)
  	{
  		writeRegister(opna, i, opna->s.reg[i]);
  	}
@@ -804,7 +817,18 @@ index 8ab7136..aa3e2cf 100644
  }
  
  /**
-@@ -144,6 +331,11 @@ void opna_bind(POPNA opna)
+@@ -135,6 +335,10 @@ void opna_bind(POPNA opna)
+ {
+ 	const UINT8 cCaps = opna->s.cCaps;
+ 
++	if (cCaps & OPNA_HAS_PSG)
++	{
++		sound_streamregist(opna, (SOUNDCB)clean_getpcm);		/* web98 */
++	}
+ 	keydisp_bindopna(opna->s.reg, (cCaps & OPNA_HAS_EXTENDEDFM) ? 6 : 3, 3993600);
+ 	if (cCaps & OPNA_HAS_PSG)
+ 	{
+@@ -144,6 +348,11 @@ void opna_bind(POPNA opna)
  	opna->opngen.opnch[2].extop = opna->s.reg[0x27] & 0xc0;
  	restore(opna);
  
@@ -816,7 +840,7 @@ index 8ab7136..aa3e2cf 100644
  	if (cCaps & OPNA_HAS_PSG)
  	{
  		sound_streamregist(&opna->psg, (SOUNDCB)psggen_getpcm);
-@@ -164,6 +356,9 @@ void opna_bind(POPNA opna)
+@@ -164,6 +373,9 @@ void opna_bind(POPNA opna)
  	{
  		sound_streamregist(&opna->adpcm, (SOUNDCB)adpcm_getpcm);
  	}
@@ -826,9 +850,68 @@ index 8ab7136..aa3e2cf 100644
  }
  
  /**
-@@ -223,8 +418,15 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -207,6 +419,33 @@ REG8 opna_readExtendedStatus(POPNA opna)
+ 	return ret;
+ }
+ 
++/* web98: PCM that is played on the SSG */
++void w98_cleanset(int on, int vol)
++{
++	int i, ch;
++
++	sound_sync();
++	if ((on) && (!s_cleanon))
++	{
++		memset(s_clean, 0, sizeof(s_clean));
++	}
++	s_cleanon = (on) ? 1 : 0;
++	s_cleanvol = vol;
++	for (i = 0; i < OPNA_MAX; i++)
++	{
++		POPNA opna = &g_opna[i];
++		if (!(opna->s.cCaps & OPNA_HAS_PSG))
++		{
++			continue;
++		}
++		for (ch = 0; ch < 3; ch++)
++		{
++			clean_resend(opna, ch);
++		}
++		clean_level(opna);
++	}
++}
++
+ /**
+  * Writes register
+  * @param[in] opna The instance
+@@ -222,9 +461,40 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+ 		S98_put(NORMAL2608, nAddress, cData);
  	}
  
++	if ((s_cleanon) && (nAddress >= 7) && (nAddress <= 10) && (opna->s.cCaps & OPNA_HAS_PSG))
++	{
++		int ch;			/* web98 */
++		sound_sync();
++		if (nAddress == 7)
++		{
++			psggen_setreg(&opna->psg, 7, cData);
++#if defined(SUPPORT_FMGEN)
++			if(enable_fmgen) OPNA_SetReg(opna->fmgen, 7, cData);
++#endif
++			for (ch = 0; ch < 3; ch++) clean_resend(opna, ch);
++			clean_of(opna)->since = 64;
++			clean_level(opna);
++		}
++		else
++		{
++			ch = nAddress - 8;
++			clean_resend(opna, ch);
++			if (!clean_dac(opna, ch)) clean_of(opna)->since = 64;
++			clean_level(opna);
++		}
++		keydisp_psg(opna->s.reg, nAddress);
++		return;
++	}
  	writeRegister(opna, nAddress, cData);
 +#if defined(SUPPORT_FMGEN)
 +	if(enable_fmgen) {
@@ -842,7 +925,7 @@ index 8ab7136..aa3e2cf 100644
  /**
   * Writes register (Inner)
   * @param[in] opna The instance
-@@ -265,6 +467,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -265,6 +535,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  	{
  		if (nAddress == 0x28)
  		{
@@ -852,7 +935,7 @@ index 8ab7136..aa3e2cf 100644
  			cChannel = cData & 0x0f;
  			if (cChannel < 8)
  			{
-@@ -326,6 +531,11 @@ void opna_writeExtendedRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -326,6 +599,11 @@ void opna_writeExtendedRegister(POPNA opna, UINT nAddress, REG8 cData)
  	}
  
  	writeExtendedRegister(opna, nAddress, cData);
@@ -864,7 +947,7 @@ index 8ab7136..aa3e2cf 100644
  }
  
  /**
-@@ -453,6 +663,16 @@ REG8 opna_read3438ExtRegister(POPNA opna, UINT nAddress)
+@@ -453,6 +731,16 @@ REG8 opna_read3438ExtRegister(POPNA opna, UINT nAddress)
  int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_write(sfh, &opna->s, sizeof(opna->s));
@@ -881,7 +964,7 @@ index 8ab7136..aa3e2cf 100644
  	if (opna->s.cCaps & OPNA_HAS_ADPCM)
  	{
  		ret |= statflag_write(sfh, &opna->adpcm, sizeof(opna->adpcm));
-@@ -471,6 +691,21 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+@@ -471,6 +759,21 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_read(sfh, &opna->s, sizeof(opna->s));

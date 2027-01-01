@@ -6,6 +6,7 @@ import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, w
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
 import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
+import { CleanPcm } from './cleanpcm.js';
 import { Cheats, Search, MODES, KINDS, knownCheats, topOf, readValue, writeValue } from './cheats.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
@@ -108,7 +109,7 @@ async function findGame(known) {
 }
 /** Volume of each source for the machine, with what the game's own settings say */
 const mixNow = () => SOURCES.map(([key]) => ({ ...MIX_DEFAULTS, ...options.mix })[key]);
-const applyMix = () => { if (machine) machine.setMix(mixNow()); };
+const applyMix = () => { if (machine) { machine.setMix(mixNow()); machine.setClean(options.cleanPcm); } };
 const applyLines = () => { if (machine) { machine.setLines(settings.lines); if (!running || stopped()) { machine.frame(true); draw(); } } };
 /** The user chose something: remember it for this game, or for all when there is no disk. */
 function setOptions(change) {
@@ -147,6 +148,7 @@ async function machineFor(config) {
     m.stamp = fileStamp;
     m.onDiskChange = diskChanged;
     m.setMix(mixNow());
+    m.setClean(options.cleanPcm);
     m.setLines(settings.lines);
     machine = m;
     keys.machine = m;
@@ -446,6 +448,7 @@ function loop(now) {
             const lastOne = owed < one || late;
             machine.frame(lastOne);
             cheats.apply(machine);
+            if (options.cleanPcm) cleanPcm.apply(machine);
             if (setup) setupFrame();
             loading--;
             keys.frame();
@@ -944,6 +947,7 @@ function moveMouse(dt) {
 // ---- cheats
 
 const cheats = new Cheats();
+const cleanPcm = new CleanPcm();
 let search = null, cheatOf = null, cheatTimer = 0;       // cheatOf: the game whose cheats are loaded
 const cheatKey = () => (game ? game.plain || game.id : '');
 /** The cheats of the game in the drives. awake: false after a start, true after a state, undefined = as it is. */
@@ -1668,6 +1672,7 @@ async function fillSound() {
     const turn = ++fillTurn, core = coreFor(options, await filesInDrives());
     if (turn !== fillTurn) return;
     for (const [key, usual, row, show] of mixRows) { show((options.mix || {})[key] ?? usual); if (key === 'cd') row.hidden = core !== 'np21kai'; }
+    $('clean-pcm').checked = !!options.cleanPcm;
     $('engine').value = options.engine || 'np2';
     const board = BOARDS.find(([v]) => v === options.board);
     $('sound-line').textContent = `音源ボード：${board ? board[1] : '?'}（「本体」で選べます）`;
@@ -1681,6 +1686,7 @@ async function fillSound() {
     $('munt-analog').value = midi.analog; $('munt-dac').value = midi.dac; $('munt-swap').checked = !!midi.swap;
     $('buffer').value = quality.buffer; $('lowpass').value = quality.cut; $('width').value = quality.width;
 }
+$('clean-pcm').onchange = () => { setOptions({ cleanPcm: $('clean-pcm').checked || undefined }); applyMix(); };
 $('mix-reset').onclick = () => { setOptions({ mix: undefined }); applyMix(); fillSound(); };
 $('engine').onchange = () => again({ engine: $('engine').value === 'fmgen' ? 'fmgen' : undefined });
 $('fields-reset').onclick = () => { if (Object.keys(options.sound || {}).length) again({ sound: undefined }); };

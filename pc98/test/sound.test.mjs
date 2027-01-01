@@ -4,10 +4,11 @@ import { Machine } from '../js/machine.js';
 const [, , core = 'np2', image, engine] = process.argv;
 const root = new URL('..', import.meta.url), factory = (await import(new URL(`wasm/${core}.js`, root))).default;
 const files = { 'font.bmp': new Uint8Array(fs.readFileSync(new URL('wasm/font.bmp', root))) }, disk = fs.readFileSync(image);
-async function play(change, frames = 40, mult = 20) {
+async function play(change, frames = 40, mult = 20, clean = false) {
     const d = new Uint8Array(disk);
     change(d, new DataView(d.buffer));
     const m = await Machine.create(factory, { files, config: { clk_mult: mult, ExMemory: 1, SNDboard: 4, USEFMGEN: engine ? 1 : 0, DIPswtch: [0x3E, 0xF3, 0x7B] } });
+    if (clean) { m.setMix([0, 0, 0, 0, 100, 0, 0, 0]); m.setClean(true); }
     m.addDisk('t', 't.xdf', d);
     m.setFdd(0, 't');
     m.reset();
@@ -72,6 +73,15 @@ for (const n of [1, 4, 8, 16, 31]) {
     const top = Math.max(...l), full = l.filter((v) => Math.abs(v) > top * 0.6).length / l.length;
     if (top < 1000 || full < 0.9) failed++;
     console.log(core, `SSG levels: ${top}, held for ${(full * 100).toFixed(0)}% of the time`);
+}
+// The same with "clean PCM": heard with only the PCM turned up, as loud as before, and without jumps
+{
+    const [l] = await play((d) => { d[0x3F0] = 3; }, 40, 20, true);
+    const top = Math.max(...l), jump = l.reduce((a, v, i) => Math.max(a, i ? Math.abs(v - l[i - 1]) : 0), 0);
+    const [other] = await play((d) => { d[0x3F0] = 2; d.set([6, 16, 7, 0x37, 8, 0x0F, 9, 0, 10, 0], 0x3F6); }, 10, 20, true);
+    const noise = Math.max(...other.map(Math.abs));
+    if (top < 2000 || top > 7000 || noise > 0) failed++;
+    console.log(core, `clean: ${top}, steepest ${jump}, noise of the SSG with its volume at 0: ${noise}`);
 }
 console.log(failed ? `${failed} wrong` : 'ok');
 process.exit(failed ? 1 : 0);

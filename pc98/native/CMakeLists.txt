@@ -40,7 +40,7 @@ set(LINK -sENVIRONMENT=web,worker,node -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_MEM
 
 function(kai_target name)
   add_executable(${name} ${COMMON_SOURCES} ${ARGN})
-  target_include_directories(${name} PRIVATE kai ${P} ${P}/sdl ${P}/common ${P}/cbus ${P}/sound ${P}/vram ${P}/io ${P}/mem)
+  target_include_directories(${name} PRIVATE kai include ${P} ${P}/sdl ${P}/common ${P}/cbus ${P}/sound ${P}/vram ${P}/io ${P}/mem)
   target_compile_definitions(${name} PRIVATE ${KAI_DEFINES})
   target_compile_options(${name} PRIVATE -O3 -w -Wno-incompatible-function-pointer-types)
   target_link_options(${name} PRIVATE -O3 ${LINK} -sFORCE_FILESYSTEM=1)
@@ -63,7 +63,7 @@ foreach(name cmndraw cmjasts cmver keydisp np2info unasm hostdrv hostdrvs)
 endforeach()
 add_executable(np2 np2/w98.c ${NP2_SOURCES} ${P}/sdl2/dosio.c ${P}/sdl2/timemng.c ${P}/debugsub.c
   ${P}/calendar.c ${P}/keystat.c ${P}/nevent.c ${P}/pccore.c ${P}/statsave.c ${P}/timing.c)
-target_include_directories(np2 PRIVATE np2 ${P} ${P}/common ${P}/cbus ${P}/generic ${P}/io ${P}/mem ${P}/sound
+target_include_directories(np2 PRIVATE np2 include ${P} ${P}/common ${P}/cbus ${P}/generic ${P}/io ${P}/mem ${P}/sound
   ${P}/vram ${P}/sdl2 ${P}/i286c ${KAI}/sound/fmgen)
 target_compile_definitions(np2 PRIVATE SUPPORT_FMGEN SUPPORT_SWSEEKSND)
 target_compile_options(np2 PRIVATE -O3 -w)

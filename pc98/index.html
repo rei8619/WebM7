@@ -150,6 +150,8 @@
       <p class="hint">100が標準です。鳴らしながら変えられます。ゲームごとに覚えます。全体とMIDIの音量は「操作」にあります。</p>
       <div id="mix"></div>
       <div class="buttons"><button id="mix-reset">音量を標準に戻す</button></div>
+      <label><input type="checkbox" id="clean-pcm"> 効果音のPCMをきれいに鳴らす</label>
+      <p class="hint">SSGの音量を速く変えてPCMを鳴らすゲームのための設定です（例：東京トワイライトバスターズ）。ざらつきを減らし、そのPCMの音量を「SSG」ではなく「PCM（86など）」のつまみで変えられるようにします。本物の98とは少し違う音になります。ゲームごとに覚えます。</p>
       <label>サウンドエンジン <select id="engine"><option value="np2">ネコプロ標準</option><option value="fmgen">fmgen</option></select></label>
       <p class="hint">FM音源、SSG、リズム、ADPCMを計算するプログラムです。音色が少し変わります。ネコ2とネコ2kaiの両方で使えます。AMD-98、PC-9801-14、BEEPの音は変わりません。変えると本体が再起動します。前のセーブをロードすると、その時のエンジンに戻ります。</p>
       <details>

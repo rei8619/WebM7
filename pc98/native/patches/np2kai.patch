@@ -651,7 +651,7 @@ index 9b7d2e6..3be00a8 100755
  
  	restore(opl3);
 diff --git a/sound/opna.c b/sound/opna.c
-index 976688d..6005346 100755
+index 976688d..ef205c1 100755
 --- a/sound/opna.c
 +++ b/sound/opna.c
 @@ -26,7 +26,8 @@ static void writeExtendedRegister(POPNA opna, UINT nAddress, REG8 cData);
@@ -664,7 +664,7 @@ index 976688d..6005346 100755
  
  // XXX: 音量調整を出来るようにするためにとりあえず･･･
  POPNA opnalist[OPNA_MAX] = {0}; 
-@@ -59,25 +60,25 @@ void opnalist_clear()
+@@ -59,29 +60,42 @@ void opnalist_clear()
  void opna_fmgen_setallvolumeFM_linear(int lvol)
  {
  	for(int i=0;i<opnalistconunt;i++){
@@ -694,7 +694,24 @@ index 976688d..6005346 100755
  	}
  }
  #endif	/* SUPPORT_FMGEN */
-@@ -118,15 +119,16 @@ void opna_reset(POPNA opna, REG8 cCaps)
+ 
++#include "w98clean.h"
++
++static void clean_resend(POPNA opna, int ch)
++{
++	psggen_setreg(&opna->psg, 8 + ch, clean_engine(opna, ch));
++#if defined(SUPPORT_FMGEN)
++	if ((enable_fmgen) && (opna->fmgen))
++	{
++		OPNA_SetReg(opna->fmgen, 8 + ch, clean_engine(opna, ch));
++	}
++#endif
++}
++
+ /**
+  * Initialize instance
+  * @param[in] opna The instance
+@@ -118,15 +132,16 @@ void opna_reset(POPNA opna, REG8 cCaps)
  	OEMCHAR	path[MAX_PATH];
  
  	if(enable_fmgen) {
@@ -716,7 +733,83 @@ index 976688d..6005346 100755
  	}
  #endif	/* SUPPORT_FMGEN */
  
-@@ -421,6 +423,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -318,6 +333,10 @@ void opna_bind(POPNA opna)
+ {
+ 	const UINT8 cCaps = opna->s.cCaps;
+ 
++	if (cCaps & OPNA_HAS_PSG)
++	{
++		sound_streamregist(opna, (SOUNDCB)clean_getpcm);		/* web98 */
++	}
+ 	keydisp_bindopna(opna->s.reg, (cCaps & OPNA_HAS_EXTENDEDFM) ? 6 : 3, 3993600);
+ 	if (cCaps & OPNA_HAS_PSG)
+ 	{
+@@ -398,6 +417,33 @@ REG8 opna_readExtendedStatus(POPNA opna)
+ 	return ret;
+ }
+ 
++/* web98: PCM that is played on the SSG */
++void w98_cleanset(int on, int vol)
++{
++	int i, ch;
++
++	sound_sync();
++	if ((on) && (!s_cleanon))
++	{
++		memset(s_clean, 0, sizeof(s_clean));
++	}
++	s_cleanon = (on) ? 1 : 0;
++	s_cleanvol = vol;
++	for (i = 0; i < OPNA_MAX; i++)
++	{
++		POPNA opna = &g_opna[i];
++		if (!(opna->s.cCaps & OPNA_HAS_PSG))
++		{
++			continue;
++		}
++		for (ch = 0; ch < 3; ch++)
++		{
++			clean_resend(opna, ch);
++		}
++		clean_level(opna);
++	}
++}
++
+ /**
+  * Writes register
+  * @param[in] opna The instance
+@@ -413,6 +459,30 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+ 		S98_put(NORMAL2608, nAddress, cData);
+ 	}
+ 
++	if ((s_cleanon) && (nAddress >= 7) && (nAddress <= 10) && (opna->s.cCaps & OPNA_HAS_PSG))
++	{
++		int ch;			/* web98 */
++		sound_sync();
++		if (nAddress == 7)
++		{
++			psggen_setreg(&opna->psg, 7, cData);
++#if defined(SUPPORT_FMGEN)
++			if(enable_fmgen) OPNA_SetReg(opna->fmgen, 7, cData);
++#endif
++			for (ch = 0; ch < 3; ch++) clean_resend(opna, ch);
++			clean_of(opna)->since = 64;
++			clean_level(opna);
++		}
++		else
++		{
++			ch = nAddress - 8;
++			clean_resend(opna, ch);
++			if (!clean_dac(opna, ch)) clean_of(opna)->since = 64;
++			clean_level(opna);
++		}
++		keydisp_psg(opna->s.reg, nAddress);
++		return;
++	}
+ 	writeRegister(opna, nAddress, cData);
+ #if defined(SUPPORT_FMGEN)
+ 	if(enable_fmgen) {
+@@ -421,6 +491,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  #endif	/* SUPPORT_FMGEN */
  }
  
@@ -725,7 +818,7 @@ index 976688d..6005346 100755
  /**
   * Writes register (Inner)
   * @param[in] opna The instance
-@@ -461,6 +465,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -461,6 +533,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  	{
  		if (nAddress == 0x28)
  		{
@@ -735,7 +828,7 @@ index 976688d..6005346 100755
  			cChannel = cData & 0x0f;
  			if (cChannel < 8)
  			{
-@@ -655,7 +662,6 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+@@ -655,7 +730,6 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_write(sfh, &opna->s, sizeof(opna->s));
  #if defined(SUPPORT_FMGEN)
@@ -743,7 +836,7 @@ index 976688d..6005346 100755
  	if(enable_fmgen) {
  		void* buf;
  
-@@ -684,7 +690,7 @@ int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+@@ -684,7 +758,7 @@ int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_read(sfh, &opna->s, sizeof(opna->s));
  #if defined(SUPPORT_FMGEN)

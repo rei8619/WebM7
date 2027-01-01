@@ -131,6 +131,8 @@ export class Machine {
         percents.forEach((v, i) => this.mod._w98_volume(i, v));
         this.mod._w98_volumes();
     }
+    /** PCM that games play on the SSG: smooth, and with the volume of the PCM. No part of a state. */
+    setClean(on) { this.mod._w98_clean(on ? 1 : 0); }
     /** How bright the lines are that games of 200 lines leave out: 255 = filled, 0 = black. No part of a state either. */
     setLines(light) { this.mod._w98_lines(light); }
     reset(opening = null) {
