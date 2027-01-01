@@ -151,8 +151,9 @@ const fnv = (ram, parts) => {
     return h >>> 0;
 };
 const DF_CODE = [[0x05BC, 0x05BF], [0x05C0, 0x05C8], [0x07A8, 0x07AB], [0x07AC, 0x07B2], [0x1BFC, 0x1C01],
-    [0x1C02, 0x1C31], [0x1C3C, 0x1C45], [0x2129, 0x2151]];
-const DF_HASH = 0x589F5DD2;
+    [0x1C02, 0x1C31], [0x1C3C, 0x1C45], [0x2129, 0x2151], [0x1855, 0x1860], [0x1861, 0x1868],
+    [0x05CC, 0x05D2], [0x05D3, 0x05D5], [0x05D6, 0x05DD]];
+const DF_HASH = 0xFB61AFD1;
 // Where the damage leaves LIF: as it is; passed by; only for the own bomb ($51), which then takes all.
 // The code that follows notes that the bomb did it ($50).
 const DF_DAMAGE = 0x1C31;
@@ -166,7 +167,7 @@ export const deathForce = {
     /** Is its program in the memory? */
     present: (fm7) => fm7.mainRAM[0x1BFC] === 0x0C && fnv(fm7.mainRAM, DF_CODE) === DF_HASH
         && [DF_PLAIN, DF_SAFE, DF_BOMB].some((code) => code.every((b, i) => fm7.mainRAM[DF_DAMAGE + i] === b)),
-    /** opts: { safe, grow } */
+    /** opts: { safe, ammo, move, grow } */
     apply(fm7, opts) {
         if (!this.present(fm7)) return false;
         const ram = fm7.mainRAM, grow = this.growths.includes(opts.grow) ? opts.grow : 1;
@@ -177,6 +178,10 @@ export const deathForce = {
         const pc = fm7.mainCPU.pc;
         if (pc <= DF_DAMAGE || pc >= DF_DAMAGE + code.length) put(DF_DAMAGE, code);
         put(0x05BF, [opts.safe ? 0 : 2]);                       // walking without MOV costs LIF
+        put(0x1860, [opts.ammo ? 0 : 1]);                       // what every shot, blow and bomb takes of WEP
+        if (opts.ammo && !ram[0x37]) ram[0x37] = ram[0x3B];     // nothing can be fired without any
+        for (const at of [0x05D2, 0x05D5]) put(at, [opts.move ? 0x12 : 0x4A]);      // moving takes 1 of MOV, hovering 2
+        if (opts.move && !ram[0x36]) ram[0x36] = ram[0x3A];
         put(0x07AB, [4 * grow]);
         put(0x1C01, [128 / grow - 1]);
         return true;
@@ -196,7 +201,7 @@ export const MODES = { floor: '減らない', hold: 'この数で固定', times:
 export class Cheats {
     constructor() {
         this.list = [];
-        this.force = { safe: false, grow: 1 };
+        this.force = { safe: false, ammo: false, move: false, grow: 1 };
         this.awake = false;
         this.off = false;
         this.forget();

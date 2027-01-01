@@ -62,6 +62,8 @@ export function initCheatPanel({ fm7, say, game, powered, load, save }) {
         $('cheatOn').checked = !cheats.off;
         $('cheatForce').hidden = !forceHere();
         $('cheatForceSafe').checked = cheats.force.safe;
+        $('cheatForceAmmo').checked = cheats.force.ammo;
+        $('cheatForceMove').checked = cheats.force.move;
         $('cheatForceGrow').value = cheats.force.grow;
         $('cheatForceNote').textContent = !powered() || deathForce.present(fm7) ? '' : 'ゲームが始まると効きます。';
         $('cheatAsleep').hidden = !powered() || cheats.awake || cheats.off || !cheats.list.some((c) => c.on);
@@ -224,7 +226,7 @@ export function initCheatPanel({ fm7, say, game, powered, load, save }) {
     /** For a button of the pad. */
     function toggle() {
         takeGame();
-        const force = forceHere() && (cheats.force.safe || cheats.force.grow > 1);
+        const force = forceHere() && (cheats.force.safe || cheats.force.ammo || cheats.force.move || cheats.force.grow > 1);
         if (!cheats.list.length && !force) { say('このゲームのチートは、まだ選ばれていません', 2500); return; }
         if (cheats.off || (cheats.list.some((c) => c.on) && !cheats.awake)) { cheats.off = false; cheats.awake = true; } else cheats.off = true;
         say(`チート ${cheats.off ? '切' : '入'}`, 1500);
@@ -232,6 +234,8 @@ export function initCheatPanel({ fm7, say, game, powered, load, save }) {
 
     $('cheatForceGrow').append(...deathForce.growths.map((n) => new Option(n === 1 ? '1倍（ふつう）' : `${n}倍`, n)));
     $('cheatForceSafe').onchange = () => { cheats.force.safe = $('cheatForceSafe').checked; cheats.off = false; keep(); show(); };
+    $('cheatForceAmmo').onchange = () => { cheats.force.ammo = $('cheatForceAmmo').checked; cheats.off = false; keep(); show(); };
+    $('cheatForceMove').onchange = () => { cheats.force.move = $('cheatForceMove').checked; cheats.off = false; keep(); show(); };
     $('cheatForceGrow').onchange = () => { cheats.force.grow = +$('cheatForceGrow').value; cheats.off = false; keep(); show(); };
     $('cheatOn').onchange = () => { cheats.off = !$('cheatOn').checked; show(); };
     $('cheatWake').onclick = () => { cheats.awake = true; show(); message('チートを効かせました。'); };

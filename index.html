@@ -1234,7 +1234,7 @@
             <ul>
             <li><strong>スピーカーアイコン (🔊/🔇)</strong> / スライダー — 音量調整（クリックでミュート切替）</li>
             <li><strong>ステータス表示</strong>（2 段）— 1 段目はキーボード関連（<strong>CAP / カナ / INS</strong> の LED、<strong>SHIFT / CTRL / GRPH</strong> の状態、入力したキーのコード / スキャンコード）、2 段目はドライブ・画面情報（<strong>Drive 1 / Drive 0</strong> のアクセスランプと DMAC ランプ、ドライブ動作状態 <code>T:トラック S:セクタ 状態</code>、ドライブモード（2D / 2DD）、<strong>MMR</strong> ランプ、<strong>NO STEAL</strong> ランプ、フレームレート、画面解像度＆色数）。ドライブのアクセスランプは <strong>黄＝2D / 白＝2D DMA / 緑＝2DD / 青＝2DD DMA / 赤＝書き込み</strong>。MMR ランプはメモリ管理機能の使用中に点灯し、ソフトが高速MMR のモードを選んでいる間は緑（このときはメイン CPU の速さが落ちません）。CAP / カナ / INS の LED は点灯すると赤<br><img class="help-figure" src="docs/images/ui_status_bar.svg" alt="ステータスバー 2 段目の読み方。ドライブのアクセス LED と DMAC、FDC の状態、2D / 2DD、MMR、NO STEAL、画面モードと色数"></li>
-            <li><strong>チート</strong>（改造版で追加） — 画面の上の「チート」から、HP やお金などの場所を探して、減らない・固定・増えた分を n 倍にできます。「デスフォース」は、無敵と成長の倍率を選ぶだけで使えます</li>
+            <li><strong>チート</strong>（改造版で追加） — 画面の上の「チート」から、HP やお金などの場所を探して、減らない・固定・増えた分を n 倍にできます。「デスフォース」は、無敵・弾が減らない・ホバーが減らない・成長の倍率を選ぶだけで使えます</li>
             <li><strong>⏸ Pause</strong> — シミュレータの一時停止 / 再開（停止中は Resume 表示）</li>
             <li><strong>📷</strong> — 現在の画面を PNG 画像として保存</li>
             </ul>
@@ -1347,6 +1347,8 @@
         <section id="cheatForce" hidden>
             <h2>デスフォース</h2>
             <label class="pad-row"><span>無敵（LIFが減らない）</span><input type="checkbox" id="cheatForceSafe"></label>
+            <label class="pad-row"><span>弾が減らない（WEPが減らない）</span><input type="checkbox" id="cheatForceAmmo"></label>
+            <label class="pad-row"><span>ホバーが減らない（MOVが減らない）</span><input type="checkbox" id="cheatForceMove"></label>
             <label class="pad-row"><span>成長（最大値の増え方）</span><select id="cheatForceGrow"></select></label>
             <p class="md-fine" id="cheatForceNote"></p>
             <p class="md-fine">成長は、ボスが落とす L-MAX・M-MAX・W-MAX で増える量と、攻撃を受けて DUR の最大値が育つ速さに効きます。上限は、ゲームの元の上限のままです。</p>
