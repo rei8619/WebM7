@@ -8,8 +8,20 @@
 
 import { GRAPH_MODE_CODES, KANA_OVERRIDE } from './keyboard.js';
 import { getCGKeyCompositeDataURL } from './cgrom_glyph.js';
+import { keepTouch } from './pads.js';
 
 const BREAK_CODE = '_BREAK_';
+// Buttons on the keyboard (FM77AV series): what they choose, and the settings
+// they keep. The first choice is the default.
+const CHOICES = {
+    _LAYOUT_: { pref: 'webm7.ui.kbdLayout', name: '並び', options: [['av', 'AV実機'], ['std', '標準']] },
+    _COLOR_: { pref: 'webm7.ui.kbdColor', name: '色', options: [['std', '標準'], ['sx', '40SX']] },
+};
+function chosen(code) {
+    const { pref, options } = CHOICES[code];
+    const value = localStorage.getItem(pref);
+    return options.find(([id]) => id === value) || options[0];
+}
 
 // --- Typewriter key glyph tables (same as Keyboard panel in index.html) ---
 
@@ -71,9 +83,12 @@ function _activePosition(shift, caps, graph, kana, label) {
 
 const K = (label, code, ...cls) => [label, code, ...cls];
 const _ = ['', ''];
+// A key, or a gap, `w` keys wide
+const W = (w, label, code, ...cls) => Object.assign([label, code, ...cls], { w });
+const G = (w) => W(w, '', '');
 const LAYOUT = [
     // --- Top row 1 ---
-    [_,_,_,_,_,_,_,_,_,_,_,_,_,K('EL','End'),K('CLS','PageUp'),_,K('INS','Insert'),K('\u25B2','ArrowUp'),K('DEL','Delete')],
+    [W(4,'並び','_LAYOUT_'),W(4,'色','_COLOR_'),_,_,_,_,_,K('EL','End'),K('CLS','PageUp'),_,K('INS','Insert'),K('\u25B2','ArrowUp'),K('DEL','Delete')],
     // --- Top row 2 ---
     [K('BRK',BREAK_CODE,'break-key'),_,K('PF1','F1'),K('PF2','F2'),K('PF3','F3'),K('PF4','F4'),K('PF5','F5'),K('PF6','F6'),K('PF7','F7'),K('PF8','F8'),K('PF9','F9'),K('PF10','F10'),_,K('DUP','PageDown'),K('HOM','Home'),_,K('\u25C0','ArrowLeft'),K('\u25BC','ArrowDown'),K('\u25B6','ArrowRight')],
     // --- Main row 1: ESC~BS + numpad */+- ---
@@ -111,9 +126,55 @@ const PORTRAIT_LAYOUT = [
     [K('CLS','PageUp'),K('\u25B2','ArrowUp'),K('INS','Insert'),_,K('*','NumpadMultiply'),K('/','NumpadDivide'),K('+','NumpadAdd'),K('-','NumpadSubtract')],
     [K('\u25C0','ArrowLeft'),K('\u25BC','ArrowDown'),K('\u25B6','ArrowRight'),_,K('7','Numpad7'),K('8','Numpad8'),K('9','Numpad9'),K('=','NumpadEqual')],
     [K('HOM','Home'),K('DEL','Delete'),K('EL','End'),_,K('4','Numpad4'),K('5','Numpad5'),K('6','Numpad6'),K(',','NumpadComma')],
-    [K('DUP','PageDown'),_,_,_,K('1','Numpad1'),K('2','Numpad2'),K('3','Numpad3'),K('RT','NumpadEnter','key-tall')],
-    [_,_,_,_,K('0','Numpad0','key-wide'),K('.','NumpadDecimal'),_],
+    [K('DUP','PageDown'),W(3,'並び','_LAYOUT_'),K('1','Numpad1'),K('2','Numpad2'),K('3','Numpad3'),K('RT','NumpadEnter','key-tall')],
+    [_,W(3,'色','_COLOR_'),K('0','Numpad0','key-wide'),K('.','NumpadDecimal'),_],
 ];
+
+// --- The arrangement of a real FM77AV (docs/Keyboard_Manual.md, 1-5) ---
+// The three space bars, RETURN over two rows, and the rows shifted against
+// each other. The main block is 15 keys wide. The left and middle space bars
+// are drawn wider than the real ones, to be easy to hit.
+const keys = (...list) => list.map(([label, code]) => K(label, code));
+const PF = (from) => [0, 1, 2, 3, 4].map((i) => K(`PF${from + i}`, `F${from + i}`));
+const AV_MAIN = [
+    LAYOUT[2].slice(0, 15),
+    [W(1.5,'TAB','Tab'), ...LAYOUT[3].slice(1, 13), G(0.25), W(1.25,'RET','Enter','key-tall')],
+    [W(1.75,'CTRL','ControlLeft','ctrl'), ...LAYOUT[4].slice(1, 13), G(1.25)],
+    [W(2.25,'SHIFT','ShiftLeft','shift'), ...LAYOUT[5].slice(1, 12), W(1.75,'SHIFT','ShiftRight')],
+    [G(0.75), K('CAP','CapsLock','led'), W(1.5,'GRAPH','AltLeft'), W(3,'スペース1','NonConvert','bar'), W(3,'スペース2','Convert','bar'),
+        W(4,'スペース3','Space','bar'), K('かな','AltRight','led'), G(0.75)],
+];
+const TEN = [
+    keys(['*','NumpadMultiply'], ['/','NumpadDivide'], ['+','NumpadAdd'], ['-','NumpadSubtract']),
+    keys(['7','Numpad7'], ['8','Numpad8'], ['9','Numpad9'], ['=','NumpadEqual']),
+    keys(['4','Numpad4'], ['5','Numpad5'], ['6','Numpad6'], [',','NumpadComma']),
+    [...keys(['1','Numpad1'], ['2','Numpad2'], ['3','Numpad3']), K('RET','NumpadEnter','key-tall')],
+    [W(2,'0','Numpad0'), K('.','NumpadDecimal'), _],
+];
+const AV_LAYOUT = [
+    [W(4,'並び','_LAYOUT_'), W(4,'色','_COLOR_'), G(5), K('EL','End'), K('CLS','PageUp'), G(0.5), W(1.25,'INS','Insert'), W(1.5,'\u25B2','ArrowUp'), W(1.25,'DEL','Delete')],
+    [W(1.5,'BREAK',BREAK_CODE,'break-key'), G(0.5), ...PF(1), G(0.5), ...PF(6), G(0.5), K('DUP','PageDown'), K('HOME','Home'),
+        G(0.5), W(1.25,'\u25C0','ArrowLeft'), W(1.5,'\u25BC','ArrowDown'), W(1.25,'\u25B6','ArrowRight')],
+    ...AV_MAIN.map((row, i) => [...row, G(0.5), ...TEN[i]]),
+];
+// Upright phone: the edit and cursor keys and the ten key pad go below, wider.
+const LOW = 1.7;
+const wide = (row) => row.map((k) => Object.assign([...k], { w: (k.w || 1) * LOW }));
+const AV_PORTRAIT_LAYOUT = [
+    [W(1.5,'BREAK',BREAK_CODE,'break-key'), G(0.25), ...PF(1), G(0.25), ...PF(6), G(3)],
+    ...AV_MAIN,
+    ...[
+        [K('EL','End'), K('CLS','PageUp'), _],
+        [K('DUP','PageDown'), K('HOME','Home'), _],
+        [K('INS','Insert'), K('\u25B2','ArrowUp'), K('DEL','Delete')],
+        keys(['\u25C0','ArrowLeft'], ['\u25BC','ArrowDown'], ['\u25B6','ArrowRight']),
+        [W(1.5,'並び','_LAYOUT_'), W(1.5,'色','_COLOR_')],
+    ].map((row, i) => [...wide(row), G(15 - 7 * LOW), ...wide(TEN[i])]),
+];
+// What the real space bars do as the keys of a Japanese PC keyboard
+// Keys in the colour of the letters; the rest are in the other one
+const MAIN_KEYS = /^(Digit|Key[A-Z]$|Numpad(\d|Decimal)|F\d|Minus|Equal|Backslash|Bracket|Semicolon|Quote|Intl|Comma|Period|Slash|Space|Convert|NonConvert)/;
+const KEY_NOTE = new Map([['NonConvert', '無変換'], ['Convert', '変換']]);
 
 // Use the portrait layout on narrow, portrait-oriented screens.
 function _portraitMode() {
@@ -130,19 +191,33 @@ class SoftKeyboard {
         this._grphHeld = false;
         this._keyElements = new Map();
         this._prevGlyphState = '';
-        this._portrait = _portraitMode();
+        this._down = new Set();
         this._build();
         this._startLabelRefresh();
         this._watchOrientation();
     }
 
+    /** The arrangement to show: av or std, and a letter for an upright phone. */
+    _wanted() {
+        const av = document.body.classList.contains('machine-av') && chosen('_LAYOUT_')[0] === 'av';
+        return (av ? 'av' : 'std') + (_portraitMode() ? ' p' : '');
+    }
+
     _build() {
+        // The keys that are down will not see their finger leave.
+        for (const code of this._down) this._keyboard.releaseKey(code);
+        this._down.clear();
+        this._grphHeld = false;
+        this._shown = this._wanted();
+        const av = this._shown.startsWith('av');
+        this._portrait = this._shown.endsWith('p');
         const el = this._container;
         el.innerHTML = '';
         this._keyElements = new Map();
         this._prevGlyphState = '';
-        const layout = this._portrait ? PORTRAIT_LAYOUT : LAYOUT;
+        const layout = av ? (this._portrait ? AV_PORTRAIT_LAYOUT : AV_LAYOUT) : this._portrait ? PORTRAIT_LAYOUT : LAYOUT;
         el.classList.toggle('portrait', this._portrait);
+        el.classList.toggle('color-sx', chosen('_COLOR_')[0] === 'sx');
 
         // Close button
         const closeBtn = document.createElement('button');
@@ -164,10 +239,17 @@ class SoftKeyboard {
             // Add a small gap above the main block (wide: row 2, portrait: row 1).
             if (ri === (this._portrait ? 1 : 2)) rowEl.style.marginTop = '2px';
 
-            row.forEach(([label, code, ...extra]) => {
+            row.forEach((key) => {
+                const [label, code, ...extra] = key;
+                const size = (node) => {
+                    if (!key.w) return;
+                    node.classList.add('skb-w');
+                    node.style.setProperty('--w', key.w);
+                };
                 if (!label && !code) {
                     const sp = document.createElement('div');
                     sp.className = 'skb-spacer';
+                    size(sp);
                     rowEl.appendChild(sp);
                     return;
                 }
@@ -179,11 +261,33 @@ class SoftKeyboard {
                 btn.className = cls;
                 btn.dataset.code = code || '';
                 btn.dataset.label = label;
+                if (MAIN_KEYS.test(code)) btn.classList.add('main');
+                size(btn);
 
                 const labelSpan = document.createElement('span');
                 labelSpan.className = 'skb-label';
                 labelSpan.textContent = label;
                 btn.appendChild(labelSpan);
+
+                const choice = CHOICES[code];
+                if (choice) {
+                    const now = chosen(code);
+                    const next = choice.options[(choice.options.indexOf(now) + 1) % choice.options.length];
+                    btn.classList.add('choice');
+                    btn.title = `キーボードの${choice.name}を「${next[1]}」に変える`;
+                    labelSpan.textContent = `${choice.name}:${now[1]}`;
+                    btn.addEventListener('click', () => {
+                        localStorage.setItem(choice.pref, next[0]);
+                        this._rebuild();
+                    });
+                    rowEl.appendChild(btn);
+                    return;
+                }
+                if (av && KEY_NOTE.has(code)) {
+                    const note = document.createElement('small');
+                    note.textContent = KEY_NOTE.get(code);
+                    btn.appendChild(note);
+                }
 
                 if (code) this._keyElements.set(code, btn);
 
@@ -202,6 +306,8 @@ class SoftKeyboard {
         const isToggle = code === 'CapsLock' || code === 'AltRight'
             || code === 'KanaMode' || code === 'ControlLeft';
 
+        // A key may be held while others are pressed: no pinch, scroll or menu.
+        keepTouch(btn);
         btn.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             if (typeof navigator.vibrate === 'function') navigator.vibrate(10);
@@ -216,6 +322,7 @@ class SoftKeyboard {
             }
             if (isGrph) {
                 this._grphHeld = true;
+                this._down.add(code);
                 this._keyboard.pressKey(code, false);
                 btn.classList.add('active');
                 this._refreshKeyLabels(true);
@@ -229,11 +336,13 @@ class SoftKeyboard {
             }
 
             btn.classList.add('active');
+            this._down.add(code);
             this._keyboard.pressKey(code, this._shiftHeld);
         });
 
         btn.addEventListener('pointerup', (e) => {
             e.preventDefault();
+            this._down.delete(code);
             if (isBreak) { this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
             if (isShift || isToggle) return;
             if (isGrph) {
@@ -255,6 +364,7 @@ class SoftKeyboard {
         });
 
         btn.addEventListener('pointercancel', (e) => {
+            this._down.delete(code);
             if (isBreak) { this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
             if (isGrph) {
                 this._grphHeld = false;
@@ -330,23 +440,25 @@ class SoftKeyboard {
 
     _startLabelRefresh() {
         setInterval(() => {
+            if (this._shown !== this._wanted()) this._rebuild();    // another machine
             this._updateModState();
             this._refreshKeyLabels();
         }, 100);
+    }
+
+    _rebuild() {
+        this._build();
+        // Re-apply the SHIFT, CAPS, KANA and CTRL key visuals and refresh keytop glyphs.
+        this._updateShiftState();
+        this._updateModState();
+        this._refreshKeyLabels(true);
     }
 
     // Rebuild the keyboard when the device rotates between portrait/landscape
     // so the layout (wide vs. stacked) matches the current orientation.
     _watchOrientation() {
         const onChange = () => {
-            const portrait = _portraitMode();
-            if (portrait === this._portrait) return;
-            this._portrait = portrait;
-            this._build();
-            // Re-apply the SHIFT, CAPS, KANA and CTRL key visuals and refresh keytop glyphs.
-            this._updateShiftState();
-            this._updateModState();
-            this._refreshKeyLabels(true);
+            if (this._shown !== this._wanted()) this._rebuild();
         };
         if (window.matchMedia) {
             const mq = window.matchMedia('(orientation: portrait)');

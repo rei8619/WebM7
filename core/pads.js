@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { MASTER_CLOCK_HZ } from './scheduler.js';
+import { deathForce } from './cheats.js';
 
 // Directions as bits, in the order of the joystick lines.
 const UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8;
@@ -23,10 +24,13 @@ const TEN_KEY = {
     [UP]: 'Numpad8', [DOWN]: 'Numpad2', [LEFT]: 'Numpad4', [RIGHT]: 'Numpad6',
     [UP | LEFT]: 'Numpad7', [UP | RIGHT]: 'Numpad9', [DOWN | LEFT]: 'Numpad1', [DOWN | RIGHT]: 'Numpad3',
 };
+// Each direction with its own key, two of them for a diagonal
+const TEN_KEY_CROSS = { [UP]: 'Numpad8', [DOWN]: 'Numpad2', [LEFT]: 'Numpad4', [RIGHT]: 'Numpad6' };
 const CURSOR = { [UP]: 'ArrowUp', [DOWN]: 'ArrowDown', [LEFT]: 'ArrowLeft', [RIGHT]: 'ArrowRight' };
 
 export const PAD_DIRECTIONS = [
     ['both', 'テンキー＋ジョイスティック'], ['tenkey', 'テンキー'], ['tenkey5', 'テンキー（離すと5）'],
+    ['tenkey4', 'テンキー2・4・6・8（斜めは2つ同時）'],
     ['cursor', 'カーソルキー'], ['joystick', 'ジョイスティック'],
 ];
 
@@ -45,7 +49,8 @@ export const PAD_ACTIONS = [
         ['both:Space:1', 'スペース＋トリガー1'], ['both:Enter:2', 'リターン＋トリガー2'], ['joy:1', 'トリガー1'], ['joy:2', 'トリガー2'],
     ]],
     ['キー', [
-        ['key:Space', 'スペース'], ['key:Enter', 'リターン'], ['key:Escape', 'ESC'], ['key:ShiftLeft', 'シフト'], ['cmd:break', 'BREAK'],
+        ['key:Space', 'スペース'], ['key:NonConvert', 'スペース1（無変換）'], ['key:Convert', 'スペース2（変換）'], ['key:AltLeft', 'GRAPH'],
+        ['key:Enter', 'リターン'], ['key:Escape', 'ESC'], ['key:ShiftLeft', 'シフト'], ['cmd:break', 'BREAK'],
         ['key:Tab', 'TAB'], ['key:Backspace', 'BS'], ['key:ArrowUp', '↑'], ['key:ArrowDown', '↓'], ['key:ArrowLeft', '←'], ['key:ArrowRight', '→'],
         ...letters, ...digits, ...pads, ...pfs,
     ]],
@@ -86,7 +91,7 @@ export class PadOutput {
         this._command = command;
         this.settings = { directions: 'both', buttons: {} };
         this._bits = 0;
-        this._dirKey = null;
+        this._dirKeys = [];
         this._held = new Map();     // button -> action being held
         this._rapid = new Map();    // button held with rapid fire -> { ticks, since, down }
     }
@@ -129,12 +134,14 @@ export class PadOutput {
         this._updateLines();
         if (mode === 'joystick') return;
         // The cursor keys have no diagonals: keep to the vertical one.
-        const key = (mode === 'cursor' ? CURSOR[bits] || CURSOR[bits & (UP | DOWN)] : TEN_KEY[bits]) || null;
-        if (key === this._dirKey) return;
-        if (this._dirKey) this._key(this._dirKey, false);
-        this._dirKey = key;
-        if (key) this._key(key, true);
-        else if (mode === 'tenkey5') { this._key('Numpad5', true); this._key('Numpad5', false); }
+        const keys = mode === 'tenkey4' ? [UP, DOWN, LEFT, RIGHT].filter((d) => bits & d).map((d) => TEN_KEY_CROSS[d])
+            : [mode === 'cursor' ? CURSOR[bits] || CURSOR[bits & (UP | DOWN)] : TEN_KEY[bits]].filter(Boolean);
+        const was = this._dirKeys;
+        this._dirKeys = keys;
+        // A key that stays down is left alone
+        for (const key of was) if (!keys.includes(key)) this._key(key, false);
+        for (const key of keys) if (!was.includes(key)) this._key(key, true);
+        if (mode === 'tenkey5' && was.length && !keys.length) { this._key('Numpad5', true); this._key('Numpad5', false); }
     }
 
     setButton(name, on) {
@@ -189,6 +196,30 @@ export const TOUCH_DEFAULTS = {
     buttons: { a: 'both:Space:1', b: 'both:Enter:2', s1: 'cmd:quicksave', s2: 'cmd:quickload', s3: 'cmd:rewind', s4: 'cmd:fast' },
 };
 
+/**
+ * Games with a pad of their own, used while the game runs.
+ *   names  what the actions do in the game, for the button faces
+ *   touch  what differs from the user's own settings of the on-screen pad
+ * Death Force: the sword held with a direction is the hover. It looks at the
+ * keys 2, 4, 6 and 8 alone (7 is not up and left), and the sword key does not
+ * go together with the directions of the joystick.
+ */
+export const GAME_PADS = [{
+    id: deathForce.id,
+    name: 'デスフォース',
+    title: deathForce.title,
+    running: (fm7) => deathForce.present(fm7),
+    names: { 'key:NonConvert': '剣', 'key:Convert': '銃', 'key:AltLeft': 'アイテム' },
+    touch: { directions: 'tenkey4', buttons: { a: 'key:Convert', b: 'key:NonConvert', s4: 'key:AltLeft' } },
+}];
+
+/** The settings of a game's pad, made from the user's own ones. */
+export function gamePadSettings(game, own) {
+    const rapid = { ...own.rapid };
+    for (const id in game.touch.buttons) delete rapid[id];
+    return { directions: game.touch.directions, buttons: { ...own.buttons, ...game.touch.buttons }, rapid };
+}
+
 /** Direction bits for a touch at (x, y) from the centre of a pad of radius r. */
 export function directionAt(x, y, r) {
     if (Math.hypot(x, y) < r * 0.22) return 0;
@@ -227,7 +258,7 @@ export function wireTouchPad(output, pad, buttons) {
  * Keep a long touch for the element: without this, iOS may take it for a
  * scroll, a text selection or a menu and end it early.
  */
-function keepTouch(el) {
+export function keepTouch(el) {
     for (const type of ['touchstart', 'touchmove']) {
         el.addEventListener(type, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     }

@@ -1392,6 +1392,8 @@
         <div id="padRows"></div>
         <section class="pad-touch">
             <h2>画面のゲームパッド</h2>
+            <label class="pad-row" id="padGameRow" hidden><span id="padGameText"></span><input type="checkbox" id="padGameOn"></label>
+            <p class="md-fine" id="padGameNote" hidden></p>
             <div id="touchRows"></div>
         </section>
         <p class="md-fine">変えた内容はすぐに保存されます。連射は、キーかトリガーを割り当てたボタンで使えます。ジョイスティックは、FM-7 / FM-77 では Options の FM Sound Card を有効にすると使えます。</p>
@@ -1511,7 +1513,7 @@ import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACH
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
 import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
-         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat } from './core/pads.js';
+         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings } from './core/pads.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import {
     GRAPH_MODE_CODES,
@@ -5821,10 +5823,14 @@ function toggleRapid() {
             for (const [id, sel] of rapids) if (sel.value && canRepeat(s.buttons[id])) s.rapid[id] = sel.value;
             return s;
         };
-        const store = () => {
-            const s = read();
+        // いま変えている割り当て。game があれば、そのゲーム専用のもの
+        let own = defaults, game = null;
+        const place = () => (game ? `${key}:${game.id}` : key);
+        const first = () => (game ? gamePadSettings(game, own) : defaults);
+        const store = (s = read()) => {
             apply(s);
-            saveSetting(key, s);
+            if (!game) own = s;
+            saveSetting(place(), s);
             showRapid();
         };
         box.addEventListener('change', (e) => {
@@ -5843,21 +5849,60 @@ function toggleRapid() {
         reset.type = 'button';
         reset.className = 'pad-reset';
         reset.textContent = '最初の割り当てに戻す';
-        reset.addEventListener('click', () => { apply(defaults); saveSetting(key, defaults); showRapid(); });
+        reset.addEventListener('click', () => store(first()));
         box.append(reset);
         apply(defaults);
-        loadSetting(key).then((s) => { if (s) { apply(upgrade(s)); showRapid(); } });
-        return rows;
+        const ready = loadSetting(key).then((s) => { if (s) { own = upgrade(s); if (!game) { apply(own); showRapid(); } } });
+        const setGame = async (g) => {
+            game = g;
+            await ready;
+            const s = g && await loadSetting(place());
+            if (game !== g) return;
+            apply(g ? s || first() : own);
+            showRapid();
+        };
+        return { rows, setGame, game: () => game };
     };
 
-    const rows = section(document.getElementById('padRows'), extOutput, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, 'controllerPad');
-    section(document.getElementById('touchRows'), touchOutput, TOUCH_BUTTONS, TOUCH_DEFAULTS, 'touchPad', (s) => {
+    const { rows } = section(document.getElementById('padRows'), extOutput, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, 'controllerPad');
+    let padNames = {};
+    const touch = section(document.getElementById('touchRows'), touchOutput, TOUCH_BUTTONS, TOUCH_DEFAULTS, 'touchPad', (s) => {
         for (const id in smallBtns) {
             const el = document.getElementById(smallBtns[id]);
-            el.textContent = actionLabel(s.buttons[id]).replace(/（.*/, '');
+            el.textContent = padNames[s.buttons[id]] || actionLabel(s.buttons[id]).replace(/（.*/, '');
             el.style.visibility = s.buttons[id] ? '' : 'hidden';
         }
+        document.getElementById('tpA').textContent = padNames[s.buttons.a] || 'A';
+        document.getElementById('tpB').textContent = padNames[s.buttons.b] || 'B';
     });
+
+    // ゲーム専用の割り当て: そのゲームが動いている間だけ使う
+    let padGamesOff = {};
+    const showGamePad = () => {
+        const on = emuState !== 'stopped';
+        const running = on && GAME_PADS.find((g) => g.running(fm7)) || null;
+        const game = running && !padGamesOff[running.id] ? running : null;
+        if (game !== touch.game()) {
+            padNames = game ? game.names : {};
+            touch.setGame(game).catch(console.error);
+        }
+        const near = running || GAME_PADS.find((g) => g.title.test(currentGame().normalize('NFKC')));
+        document.getElementById('padGameRow').hidden = !near;
+        const note = document.getElementById('padGameNote');
+        note.hidden = !near || !!padGamesOff[near.id];
+        if (!near) return;
+        document.getElementById('padGameText').textContent = `「${near.name}」専用の割り当てを使う`;
+        document.getElementById('padGameOn').checked = !padGamesOff[near.id];
+        note.textContent = running ? `下は「${near.name}」専用の割り当てです。ほかのゲームには影響しません。` : 'ゲームが始まると、専用の割り当てに変わります。';
+    };
+    document.getElementById('padGameOn').addEventListener('change', (e) => {
+        const near = GAME_PADS.find((g) => g.running(fm7)) || GAME_PADS.find((g) => g.title.test(currentGame().normalize('NFKC')));
+        if (!near) return;
+        padGamesOff = { ...padGamesOff, [near.id]: !e.target.checked };
+        saveSetting('padGamesOff', padGamesOff);
+        showGamePad();
+    });
+    loadSetting('padGamesOff').then((s) => { if (s) padGamesOff = s; }).catch(console.error).then(() => setInterval(showGamePad, 500));
 
     loadSetting('padRapid').then((on) => { if (on === false) { PadOutput.rapidOn = false; showRapid(); } });
     document.getElementById('tpRapid').addEventListener('click', toggleRapid);

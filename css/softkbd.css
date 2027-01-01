@@ -28,6 +28,11 @@
 #softKbd.portrait {
     --skb-key: clamp(20px, calc((100vw - 18px) / 15), 44px);
 }
+/* The keyboard is a little narrower than the screen: go by its own width. */
+@supports (width: 1cqw) {
+    #softKbd { container-type: inline-size; }
+    #softKbd.portrait .skb-row { --skb-key: clamp(18px, calc((100cqw - 14px) / 15), 44px); }
+}
 /* SPACE spans the main block width minus CAP/GRP/カナ (3 keys + 3 gaps). */
 #softKbd.portrait .skb-key.space {
     width: calc(var(--skb-key) * 12 + var(--skb-gap) * 11);
@@ -73,7 +78,7 @@
     flex-shrink: 0;
     flex-grow: 0;
     cursor: pointer;
-    touch-action: manipulation;
+    touch-action: none;     /* keys are held together: no pinch, no scroll */
     -webkit-tap-highlight-color: transparent;
     box-sizing: border-box;
     padding: 0;
@@ -103,6 +108,16 @@
     /* 8 keys + 7 gaps */
     width: calc(var(--skb-key) * 8 + var(--skb-gap) * 7);
 }
+
+/* Keys and gaps with a width of their own, in keys */
+#softKbd .skb-w { width: calc(var(--skb-key) * var(--w) + var(--skb-gap) * (var(--w) - 1)); }
+
+/* The three space bars of the FM77AV */
+.skb-key.bar { flex-direction: column; font-family: inherit; font-weight: 700; line-height: 1.15; color: #c8d4e0; background: #24384c; border-color: #3c5570; }
+.skb-key.bar small { font-size: 0.75em; font-weight: 400; color: #8899aa; }
+/* 並びと色の切り替え（FM77AV 以降のみ） */
+#softKbd .skb-key.choice { font-family: inherit; font-size: 10px; letter-spacing: -0.5px; white-space: nowrap; background: transparent; }
+body.machine-fm7 .skb-key.choice { visibility: hidden; }
 
 /* 無変換 / 変換: FM77AV 以降のみ表示。 */
 .skb-key.av-key {
@@ -141,6 +156,15 @@ body.machine-av20up .skb-key.break-key.active { background: #8a2a2a; border-colo
     image-rendering: crisp-edges;
     pointer-events: none;
 }
+
+/* FM77AV40SX の色: 文字のキーは濃いグレー、ほかは黒。BREAK も赤くない */
+body.machine-av #softKbd.color-sx { background: #2b2c2f; }
+body.machine-av #softKbd.color-sx .skb-key:not(.active) { color: #c4c6ca; background: #141517; border-color: #050506; }
+body.machine-av #softKbd.color-sx .skb-key.main:not(.active) { color: #e2e4e7; background: #4a4c51; border-color: #1d1e20; }
+body.machine-av #softKbd.color-sx .skb-key.bar small { color: #c4c6ca; }
+body.machine-av #softKbd.color-sx .skb-key.choice { background: transparent; border-color: #55575c; }
+body.machine-av #softKbd.color-sx .skb-key.led:not(.active) { border-bottom-color: #522; }
+body.machine-av #softKbd.color-sx .skb-key.break-key.active { background: #2a5a8a; border-color: #4ea8de; }
 
 /* Hide on desktop environments without touch support. */
 @media (pointer: fine) and (hover: hover) and (any-pointer: fine) and (not (any-pointer: coarse)) {
