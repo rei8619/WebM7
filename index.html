@@ -63,6 +63,7 @@
             <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">&#128190; セーブ</button>
             <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります">&#9194; 巻き戻し</button>
             <button type="button" class="quick-btn" id="padSetBtn" title="ディスクの動作音のオン・オフと、コントローラーと画面のゲームパッドの割り当て">&#127918; 設定</button>
+            <button type="button" class="quick-btn" id="cheatBtn" title="無敵や、経験値・お金のn倍など">チート</button>
             <button type="button" class="quick-btn" id="romajiBtn" aria-pressed="false" title="ローマ字で打つとカナが入る（例: ka → カ）。かなキーも一緒にオンになります">ローマ字</button>
         </div>
         <div class="screen-container" id="screenContainer" data-rotation="0">
@@ -73,6 +74,15 @@
                     <div class="scanlines"></div>
                 </div>
             </div>
+        </div>
+        <!-- チートで数を探している間だけ出る -->
+        <div class="cheat-bar" id="cheatBar" hidden>
+            <b id="cheatCount"></b>
+            <button type="button" data-narrow="down">減った</button>
+            <button type="button" data-narrow="up">増えた</button>
+            <button type="button" data-narrow="same">同じ</button>
+            <button type="button" data-narrow="number">今の数</button>
+            <button type="button" data-narrow="list">一覧</button>
         </div>
         <!-- 表示倍率トグル: Web標準（ウィンドウに合わせる）/ x4・x3・x2（デバイスピクセル基準の 4・3・2 倍）/ x1（デバイスピクセル等倍）。
              倍率の選択肢はモバイル表示では CSS で隠す（x4・x3 を含めて PC ブラウザのときだけ出る）。
@@ -1224,6 +1234,7 @@
             <ul>
             <li><strong>スピーカーアイコン (🔊/🔇)</strong> / スライダー — 音量調整（クリックでミュート切替）</li>
             <li><strong>ステータス表示</strong>（2 段）— 1 段目はキーボード関連（<strong>CAP / カナ / INS</strong> の LED、<strong>SHIFT / CTRL / GRPH</strong> の状態、入力したキーのコード / スキャンコード）、2 段目はドライブ・画面情報（<strong>Drive 1 / Drive 0</strong> のアクセスランプと DMAC ランプ、ドライブ動作状態 <code>T:トラック S:セクタ 状態</code>、ドライブモード（2D / 2DD）、<strong>MMR</strong> ランプ、<strong>NO STEAL</strong> ランプ、フレームレート、画面解像度＆色数）。ドライブのアクセスランプは <strong>黄＝2D / 白＝2D DMA / 緑＝2DD / 青＝2DD DMA / 赤＝書き込み</strong>。MMR ランプはメモリ管理機能の使用中に点灯し、ソフトが高速MMR のモードを選んでいる間は緑（このときはメイン CPU の速さが落ちません）。CAP / カナ / INS の LED は点灯すると赤<br><img class="help-figure" src="docs/images/ui_status_bar.svg" alt="ステータスバー 2 段目の読み方。ドライブのアクセス LED と DMAC、FDC の状態、2D / 2DD、MMR、NO STEAL、画面モードと色数"></li>
+            <li><strong>チート</strong>（改造版で追加） — 画面の上の「チート」から、HP やお金などの場所を探して、減らない・固定・増えた分を n 倍にできます。「デスフォース」は、無敵と成長の倍率を選ぶだけで使えます</li>
             <li><strong>⏸ Pause</strong> — シミュレータの一時停止 / 再開（停止中は Resume 表示）</li>
             <li><strong>📷</strong> — 現在の画面を PNG 画像として保存</li>
             </ul>
@@ -1323,6 +1334,45 @@
         <div id="stateList"></div>
         <p id="stateMsg" role="status"></p>
         <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
+    </div>
+</div>
+
+<!-- Cheat Modal -->
+<div class="modal-overlay" id="cheatModal" role="dialog" aria-modal="true" aria-labelledby="cheatTitle">
+    <div class="modal-content">
+        <button class="modal-close" id="cheatClose" aria-label="閉じる">&times;</button>
+        <h1 id="cheatTitle">チート</h1>
+        <p class="md-fine" id="cheatGame"></p>
+        <label class="pad-row"><span>チートを効かせる</span><input type="checkbox" id="cheatOn"></label>
+        <section id="cheatForce" hidden>
+            <h2>デスフォース</h2>
+            <label class="pad-row"><span>無敵（LIFが減らない）</span><input type="checkbox" id="cheatForceSafe"></label>
+            <label class="pad-row"><span>成長（最大値の増え方）</span><select id="cheatForceGrow"></select></label>
+            <p class="md-fine" id="cheatForceNote"></p>
+            <p class="md-fine">成長は、ボスが落とす L-MAX・M-MAX・W-MAX で増える量と、攻撃を受けて DUR の最大値が育つ速さに効きます。上限は、ゲームの元の上限のままです。</p>
+            <p class="md-fine">無敵でも、最後のボスを倒したあとは、自分の爆弾にだけはやられます。エンディングを見るのに必要なためです。</p>
+        </section>
+        <h2>自分で探したチート</h2>
+        <p id="cheatAsleep" hidden>起動の邪魔をしないように休ませています。ゲームが始まったら <button type="button" id="cheatWake">今から効かせる</button></p>
+        <div id="cheatList"></div>
+        <p id="cheatMsg" role="status"></p>
+        <div id="cheatStart">
+            <p class="md-fine">HP、お金、経験値などの場所を探して、減らなくしたり、増えた分を n 倍にしたりできます。</p>
+            <form id="cheatByNumber" novalidate>
+                <label class="pad-row"><span>画面に出ている数</span><input type="number" id="cheatNumber" inputmode="numeric" min="0" step="1" placeholder="例 120"></label>
+                <div class="cheat-buttons"><button type="submit">この数で探す</button><button type="button" id="cheatByGauge">数がわからない（ゲージなど）</button></div>
+            </form>
+        </div>
+        <div id="cheatSearch" hidden>
+            <p id="cheatHelp"></p>
+            <form id="cheatNarrow" novalidate>
+                <label class="pad-row"><span>今、画面に出ている数</span><input type="number" id="cheatNext" inputmode="numeric" min="0" step="1"></label>
+                <div class="cheat-buttons"><button type="submit">この数で絞る</button><button type="button" id="cheatUndo">1つ前に戻す</button><button type="button" id="cheatStop">探すのをやめる</button></div>
+            </form>
+            <div id="cheatFound"></div>
+        </div>
+        <div id="cheatEdit" hidden></div>
+        <p class="md-fine">書き換えるのは動いている間のメモリだけで、ディスクのファイルは変えません。ゲームの中でセーブすると、増やした数はそのまま保存されます。ゲームの中でセーブを読むときは、読んだ分も「増えた」と数えるので、先に「チートを効かせる」を切ってください（デスフォースの項目は、そのままで大丈夫です）。</p>
     </div>
 </div>
 
@@ -1467,6 +1517,7 @@ import {
     CODE_TO_FM7_ASCII, SHIFTED_OVERRIDE,
 } from './core/keyboard.js';
 import { getCGGlyphDataURL, getCGKeyCompositeDataURL } from './core/cgrom_glyph.js';
+import { initCheatPanel } from './core/cheat_panel.js';
 import { initGuideBalloons } from './core/guide_balloons.js';
 import { M7DebugSession, EXCEPTION_FILTERS } from './core/debug.js';
 
@@ -5261,6 +5312,7 @@ async function loadStateEntry(key) {
         forgetKeptWrites();
         fm7.start(canvas);
         _game = gameOf(key);
+        cheatPanel.cheats.loaded();
         setEmuState('running');
         waitForPress();
         return true;
@@ -5650,12 +5702,17 @@ function padCommand(name, on, source) {
         say(`動作速度 ${fm7.speed}倍${end}`, 1500);
     }
     else if (name === 'rapid') toggleRapid();
+    else if (name === 'cheat') cheatPanel.toggle();
     else if (name === 'pause') pauseBtn.click();
     else if (name === 'states') {
         if (stateModal.classList.contains('open')) closeStateModal();
         else openStateModal().catch(console.error);
     }
 }
+
+const cheatPanel = initCheatPanel({
+    fm7, say, game: currentGame, powered: () => emuState !== 'stopped', load: loadSetting, save: saveSetting,
+});
 
 const touchOutput = new PadOutput(fm7, (lines) => { fm7.touchPadLines = lines; }, padCommand);
 const extOutput = new PadOutput(fm7, (lines) => { fm7.extPadLines = lines; }, padCommand);
@@ -5664,6 +5721,7 @@ window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.rele
 fm7.onMachineFrame = (now) => {
     touchOutput.step(now);
     extOutput.step(now);
+    cheatPanel.step(now);
     return touchOutput.repeating || extOutput.repeating;
 };
 
