@@ -262,6 +262,7 @@ static void volumes_init(void) {
 	s_volbase[V_BEEP] = w98_beep;
 	s_volbase[V_DRIVE] = 40;
 	np2cfg.MOTORVOL = 0;
+	np2cfg.usefd144 = 1;		/* drives that read 1.44 MB disks too, as in Neko Project II kai */
 }
 API void w98_volumes(void) {
 	UINT i;
