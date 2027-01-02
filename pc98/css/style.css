@@ -123,13 +123,14 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
 .item.rom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border: 0; } .item.rom button { flex: none; min-height: 38px; padding: 4px 12px; font-size: 14px; }
 .assign.wait span { color: var(--accent); }
 
+.land-only { display: none; }
 /* Lying on its side: the hands left and right, the picture between them. */
 @media (orientation: landscape) and (max-height: 600px) {
   #app { grid-template: "tl screen tr" auto "switch screen extra" auto "resets screen extra" auto "pad screen main" minmax(0, 1fr) / 150px minmax(0, 1fr) 150px; }
   #canvas { width: auto; height: auto; max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-bottom)); aspect-ratio: 1.6; flex: 0 1 100%; }
   .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 6px; } .tools button { font-size: 12px; min-height: 40px; }
   #switch { padding: 0 6px; align-self: start; } #switch button { font-size: 10px; line-height: 1.3; padding: 0; } #switch #use-keyboard { flex-grow: 1.35; } #switch i { display: block; font-size: 14px; }
-  .tools button:first-child { grid-column: 1 / -1; }
+  .land-only:not([hidden]) { display: block; } #tools-right:has(#full-tap[hidden]) button:first-child { grid-column: 1 / -1; }
   #resets { padding: 5px 6px 0; gap: 4px; flex-wrap: wrap; } #resets button { min-height: 32px; font-size: 11px; } #resets #help-reset { flex: 1 0 100%; }
   #pad { width: auto; height: min(142px, 100% - 4px); align-self: end; } #pad-main { width: 142px; } #pad-main button { font-size: 11px; }
   #pad-extra { display: grid; grid-template-columns: 1fr 1fr; padding: 0 6px; } #pad-extra button { min-height: 0; height: 34px; font-size: 10.5px; }
@@ -143,12 +144,26 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
   body.no-pad:not(.typing):not(.mousing) #resets button { font-size: 10px; }
   body.no-pad:not(.typing):not(.mousing) #switch button:first-child { border-radius: 8px 0 0; } body.no-pad:not(.typing):not(.mousing) #switch button:nth-child(2) { border-radius: 0 8px 0 0; }
 }
+/* Lying on its side, the other ways (body[data-view]): the picture from edge to edge, and the buttons over it or away */
+@media (orientation: landscape) and (max-height: 600px) {
+  body:is([data-view=big], [data-view=picture]) #screen { position: fixed; inset: 0; z-index: 0; }
+  body:is([data-view=big], [data-view=picture]) #canvas { flex: none; width: min(100vw, 160dvh); max-height: none; }
+  body:is([data-view=big], [data-view=picture]) :is(.tools, #switch, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { z-index: 1; }
+  body:is([data-view=big], [data-view=picture]) :is(#lamps, #banner) { right: auto; left: 50%; transform: translateX(-50%); }
+  body:is([data-view=big], [data-view=picture]) :is(#trouble, #cheat-bar) { width: auto; left: calc(156px + env(safe-area-inset-left)); right: calc(156px + env(safe-area-inset-right)); bottom: env(safe-area-inset-bottom); }
+  body[data-view=big] :is(.tools, #switch, #pad-main, #pad-extra, #mouse-buttons) button, body[data-view=big] :is(#pad, #mouse-area) { opacity: .55; } body[data-view=big] button.active { opacity: .85; } body:is([data-view=big], [data-view=picture]) :is(.tools, #switch, #pad-main, #pad-extra, #mouse-buttons) button, body[data-view=big] #pad { border-color: #a3a7ae; }
+  body:is([data-view=big], [data-view=picture]) #resets, body[data-view=picture] :is(.tools button:not(#view-tap, [data-tap=menu]), #switch, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { display: none !important; }
+  body[data-view=picture] .tools { grid-template-columns: 64px; } body[data-view=picture] #tools-right { justify-content: end; } body[data-view=picture] .tools button { opacity: .45; }
+}
 /* With the bars of a browser on the screen too */
 @media (orientation: landscape) and (max-height: 400px) {
   .tools { padding: 4px 6px; gap: 4px; } .tools button { min-height: 34px; } #switch button { min-height: 38px; } #resets button { min-height: 28px; } #pad-extra button { height: 30px; }
 }
 @media (orientation: landscape) and (max-height: 340px) {
   .tools button { min-height: 28px; } #switch i { display: none; } #switch button { min-height: 28px; } #resets button { min-height: 26px; } #pad-extra button { height: 26px; min-height: 26px; } #pad-main { width: 126px; }
+}
+@media (orientation: landscape) and (max-height: 300px) {
+  #pad-extra { grid-template-columns: 1fr 1fr 1fr; gap: 4px; } #pad-extra button { font-size: 9.5px; letter-spacing: -.04em; } #pad-main { width: 116px; } #pad-main button { font-size: 10px; } #pad-main #pause-tap { bottom: 0; }
 }
 /* A computer or a tablet */
 @media (min-width: 760px) and (min-height: 601px) {

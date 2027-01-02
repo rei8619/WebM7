@@ -21,7 +21,7 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
     midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, lines: 255, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
-    rapid: true, touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
+    rapid: true, view: 'side', touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 // Settings from before the fifth small button: everything else stays as it was.
@@ -1514,6 +1514,7 @@ function fillSettings() {
     if (freeClock) $('clock').value = 'free';
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
+    $('view').value = settings.view;
     $('lines').value = String(settings.lines);
     $('stand-after').checked = !!settings.standAfter;
     $('quickload').checked = !!options.quickload;
@@ -1534,8 +1535,21 @@ const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings
 change('volume', (e) => { settings.volume = +e.value; }, volumes);
 change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
 change('mouse-speed', (e) => { settings.mouse = +e.value; });
-const look = () => { showSwitch(); document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
+const look = () => { showSwitch(); document.body.dataset.view = settings.view; document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
 change('show-pad', (e) => { setMode(e.checked ? 'pad' : ''); rememberMode(); }, look);
+// Where the buttons are when the phone lies on its side (css: body[data-view])
+const VIEWS = { side: '標準', big: '大きく', picture: '画面だけ' };
+if (!(settings.view in VIEWS)) settings.view = 'side';
+const viewed = () => { touchOut.releaseAll(); look(); };
+change('view', (e) => { settings.view = e.value; }, viewed);
+$('view-tap').onclick = () => {
+    const names = Object.keys(VIEWS);
+    settings.view = names[(names.indexOf(settings.view) + 1) % names.length];
+    $('view').value = settings.view;
+    saveSettings();
+    viewed();
+    toast(`配置：${VIEWS[settings.view]}`, 1500);
+};
 change('smooth', (e) => { settings.smooth = e.checked; }, () => { look(); if (machine) paint(); });
 const again = (o) => {
     setOptions(o);
@@ -1748,8 +1762,9 @@ $('undo-load').onclick = async () => {
 $('pause').onclick = () => pauseButton();
 $('show-keyboard').onclick = () => showKeyboard($('keyboard').hidden);
 const root = document.documentElement;
+$('full-tap').hidden = !document.fullscreenEnabled;      // no browser of the iPhone has it
 if (!root.requestFullscreen) $('full').hidden = true;
-$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
+$('full').onclick = $('full-tap').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 $('boot').onclick = () => openSheet('disks');
 $('again').onclick = () => $('reset').onclick();
 
