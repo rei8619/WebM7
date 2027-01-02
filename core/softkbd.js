@@ -6,9 +6,10 @@
  * Keytop glyphs are rendered from the CG ROM and update on modifier changes.
  */
 
-import { GRAPH_MODE_CODES, KANA_OVERRIDE } from './keyboard.js';
-import { getCGKeyCompositeDataURL } from './cgrom_glyph.js';
+import { GRAPH_MODE_CODES, KANA_OVERRIDE, KANA_SHIFT_OVERRIDE } from './keyboard.js';
+import { getCGKeyCompositeDataURL, getCGGlyphDataURL } from './cgrom_glyph.js';
 import { keepTouch } from './pads.js';
+import { PAGES, KeyPopup, buildEasy, easyKey, easyGap, easySame, easyPairs, keyboardBar, phoneShape, setLegend } from './easykbd.js';
 
 const BREAK_CODE = '_BREAK_';
 // Buttons on the keyboard (FM77AV series): what they choose, and the settings
@@ -176,6 +177,36 @@ const AV_PORTRAIT_LAYOUT = [
 const MAIN_KEYS = /^(Digit|Key[A-Z]$|Numpad(\d|Decimal)|F\d|Minus|Equal|Backslash|Bracket|Semicolon|Quote|Intl|Comma|Period|Slash|Space|Convert|NonConvert)/;
 const KEY_NOTE = new Map([['NonConvert', '無変換'], ['Convert', '変換']]);
 
+// --- The keyboard with big keys (easykbd.js) ---
+const EASY_PREF = 'webm7.ui.kbdStyle';      // easy (the default) or full: all keys at once
+const PAGE_PREF = 'webm7.ui.kbdPage';
+const EDIT_KEYS = [['Insert', 'INS'], ['Delete', 'DEL'], ['End', 'EL'], ['PageUp', 'CLS'], ['PageDown', 'DUP'], ['Home', 'HOME']];
+export function easyMachine(av) {
+    const fn = Array.from({ length: 10 }, (_, i) => [`F${i + 1}`, `PF${i + 1}`]);
+    const colour = (w) => (av ? easyKey('_COLOR_', '色：標準', w) : easyGap(w));
+    const bars = (w) => [easyKey('NonConvert', 'スペース1', w, '無変換'), easyKey('Convert', 'スペース2', w, '変換')];
+    const mods = (shift, w, graph) => [easyKey('ShiftLeft', 'SHIFT', shift), ...easySame(w, [['ControlLeft', 'CTRL'], ['CapsLock', 'CAP'], ['AltRight', 'かな']]), easyKey('AltLeft', 'GRPH', graph)];
+    return {
+        yen: 'Backslash', bracket: 'IntlBackslash', fn, space: av ? 'スペース3' : 'スペース',
+        mods: {
+            tall: av ? [...mods(1.3, 0.9, 1), ...bars(1.5), easyKey('Backspace', 'BS', 2)]
+                : [...mods(1.6, 1.2, 1.3), easyKey('Tab', 'TAB', 1.3), easyKey('Backspace', 'BS', 2.2)],
+            left: [mods(1, 1, 1), av ? [easyKey('Escape', 'ESC', 0.9), ...bars(1.35), easyKey('Space', 'スペース3', 1.4)] : [easyKey('Escape', 'ESC', 1.5), easyKey('Space', 'スペース', 3.5)]],
+        },
+        edit: {
+            tall: [easySame(2, fn.slice(0, 5)), easySame(2, fn.slice(5)), [easyKey(BREAK_CODE, 'BREAK', 2), ...easySame(2, EDIT_KEYS.slice(0, 4))],
+                [...easySame(2, EDIT_KEYS.slice(4)), easyKey('Tab', 'TAB', 2), colour(4)]],
+            right: [...easyPairs(EDIT_KEYS), [easyKey(BREAK_CODE, 'BREAK', 5)], [colour(5)]],
+        },
+    };
+}
+const LEGENDS = new Set([...TYPEWRITER_CODES, 'BracketRight']);
+const LABEL_OF = new Map(LAYOUT.flat().filter(([, code]) => LEGENDS.has(code)).map(([label, code]) => [code, label]));
+function kanaText(code) {
+    const c = String.fromCharCode(code - 0xA1 + 0xFF61);
+    return c === '\uFF9E' ? '゛' : c === '\uFF9F' ? '゜' : c.normalize('NFKC');
+}
+
 // Use the portrait layout on narrow, portrait-oriented screens.
 function _portraitMode() {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -192,14 +223,25 @@ class SoftKeyboard {
         this._keyElements = new Map();
         this._prevGlyphState = '';
         this._down = new Set();
+        this._pop = new KeyPopup();
         this._build();
         this._startLabelRefresh();
         this._watchOrientation();
     }
 
-    /** The arrangement to show: av or std, and a letter for an upright phone. */
+    /** tall, wide, or '' where the keyboard is a part of a longer page. */
+    _shape() {
+        const shape = phoneShape();
+        if (shape === 'wide' && (document.body.dataset.view === 'page' || !window.matchMedia('(any-pointer: coarse)').matches)) return '';
+        return shape;
+    }
+
+    /** The arrangement to show: easy, av or std, and a letter for an upright phone. */
     _wanted() {
-        const av = document.body.classList.contains('machine-av') && chosen('_LAYOUT_')[0] === 'av';
+        const machine = document.body.classList.contains('machine-av');
+        const shape = this._shape();
+        if (shape && localStorage.getItem(EASY_PREF) !== 'full') return `easy ${shape}${machine ? ' av' : ''}`;
+        const av = machine && chosen('_LAYOUT_')[0] === 'av';
         return (av ? 'av' : 'std') + (_portraitMode() ? ' p' : '');
     }
 
@@ -207,8 +249,12 @@ class SoftKeyboard {
         // The keys that are down will not see their finger leave.
         for (const code of this._down) this._keyboard.releaseKey(code);
         this._down.clear();
+        if (this._breakHeld) { this._breakHeld = false; this._fm7.releaseBreak(); }
+        this._pop.clear();
         this._grphHeld = false;
         this._shown = this._wanted();
+        if (this._shown.startsWith('easy')) { this._buildEasy(); return; }
+        this._easyKeys = null;
         const av = this._shown.startsWith('av');
         this._portrait = this._shown.endsWith('p');
         const el = this._container;
@@ -216,6 +262,7 @@ class SoftKeyboard {
         this._keyElements = new Map();
         this._prevGlyphState = '';
         const layout = av ? (this._portrait ? AV_PORTRAIT_LAYOUT : AV_LAYOUT) : this._portrait ? PORTRAIT_LAYOUT : LAYOUT;
+        el.classList.remove('easy', 'split', 'kana');
         el.classList.toggle('portrait', this._portrait);
         el.classList.toggle('color-sx', chosen('_COLOR_')[0] === 'sx');
 
@@ -225,13 +272,15 @@ class SoftKeyboard {
         closeBtn.textContent = '\u00D7';
         closeBtn.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            this.hide();
-            const kbdBtn = document.getElementById('mobileKbdBtn');
-            if (kbdBtn) kbdBtn.classList.remove('active');
-            localStorage.setItem('webm7.ui.vkbd', '0');
+            this._close();
         });
         closeBtn.addEventListener('contextmenu', e => e.preventDefault());
         el.appendChild(closeBtn);
+        if (this._shape()) {
+            const bar = keyboardBar([...(this._portrait ? [this._padButton()] : []), { text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => this._choose(EASY_PREF, 'easy') }]);
+            bar.classList.add('skb-bar');
+            el.appendChild(bar);
+        }
 
         layout.forEach((row, ri) => {
             const rowEl = document.createElement('div');
@@ -291,7 +340,7 @@ class SoftKeyboard {
 
                 if (code) this._keyElements.set(code, btn);
 
-                this._attachEvents(btn, code, extra);
+                this._attachEvents(btn, code);
                 rowEl.appendChild(btn);
             });
 
@@ -299,7 +348,74 @@ class SoftKeyboard {
         });
     }
 
-    _attachEvents(btn, code, extra) {
+    _choose(pref, value) {
+        localStorage.setItem(pref, value);
+        this._rebuild();
+    }
+    _close() {
+        this.hide();
+        const kbdBtn = document.getElementById('mobileKbdBtn');
+        if (kbdBtn) kbdBtn.classList.remove('active');
+        localStorage.setItem('webm7.ui.vkbd', '0');
+    }
+    _padButton() {
+        return { text: '\u{1F3AE} パッド', title: 'ゲームパッドに切り替える', cls: 'pad', act: () => document.getElementById('mobilePadBtn').click() };
+    }
+
+    /** The keyboard with big keys. */
+    _buildEasy() {
+        const el = this._container, split = this._shown.includes('wide');
+        const stored = localStorage.getItem(PAGE_PREF), page = PAGES.some(([id]) => id === stored) ? stored : 'abc';
+        this._portrait = !split;
+        this._keyElements = new Map();
+        el.classList.remove('portrait');
+        el.classList.add('easy');
+        el.classList.toggle('split', split);
+        el.classList.toggle('color-sx', chosen('_COLOR_')[0] === 'sx');
+        const bar = keyboardBar([
+            ...(split ? [] : [{ ...this._padButton(), text: '\u{1F3AE}' }]),
+            ...PAGES.map(([id, text]) => ({ text, on: id === page, act: () => this._choose(PAGE_PREF, id) })),
+            ...(split ? [this._padButton()] : []),
+            { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => this._choose(EASY_PREF, 'full') },
+            { text: split ? '閉じる' : '\u00D7', title: 'キーボードを閉じる', cls: 'small', act: () => this._close() },
+        ]);
+        const { box, keys } = buildEasy(easyMachine(this._shown.endsWith('av')), page, split, bar, (b, code) => {
+            const choice = CHOICES[code];
+            if (choice) {
+                const now = chosen(code), next = choice.options.find((o) => o !== now);
+                b.firstChild.textContent = `${choice.name}：${now[1]}`;
+                b.addEventListener('click', () => this._choose(choice.pref, next[0]));
+                return;
+            }
+            if (/^(Shift|Control|AltLeft)/.test(code)) b.classList.add('mod');
+            if (code === 'CapsLock' || code === 'AltRight') b.classList.add('lock');
+            this._attachEvents(b, code);
+        });
+        for (const [code, [b]] of keys) this._keyElements.set(code, b);
+        this._easyKeys = keys;
+        el.replaceChildren(box);
+    }
+
+    /** What a key gives now: { main, sub, img }. */
+    _legend(code, label) {
+        label = LABEL_OF.get(code) || label;
+        if (!LEGENDS.has(code)) return { main: label };
+        const shift = this._shiftHeld, caps = !!this._keyboard.capsLock;
+        if (this._grphHeld) {
+            const img = GRAPH_MODE_CODES.has(code) && getCGGlyphDataURL(this._fm7.cgROM, GRAPH_MODE_CODES.get(code), { scale: 3, fg: '#6db8ee' });
+            return { main: label, img: img || '' };
+        }
+        if (this._keyboard.kanaMode && !this._keyboard.romajiActive) {
+            const own = KANA_OVERRIDE.get(code), up = KANA_SHIFT_OVERRIDE.get(code);
+            const k = shift && up !== undefined ? up : own;
+            if (k >= 0xA1 && k <= 0xDF) return { main: kanaText(k), sub: shift ? '' : label };
+        }
+        if (/^[A-Z]$/.test(label)) return { main: shift || caps ? label : label.toLowerCase() };
+        const up = LABEL_SHIFT.get(label) || '';
+        return shift && up ? { main: up } : { main: label, sub: up };
+    }
+
+    _attachEvents(btn, code) {
         const isBreak = code === BREAK_CODE;
         const isShift = code === 'ShiftLeft' || code === 'ShiftRight';
         const isGrph = code === 'AltLeft';
@@ -312,7 +428,7 @@ class SoftKeyboard {
             e.preventDefault();
             if (typeof navigator.vibrate === 'function') navigator.vibrate(10);
 
-            if (isBreak) { this._fm7.pressBreak(); btn.classList.add('active'); return; }
+            if (isBreak) { this._breakHeld = true; this._fm7.pressBreak(); btn.classList.add('active'); return; }
             if (isShift) {
                 this._shiftHeld = !this._shiftHeld;
                 this._keyboard.setVirtualShift(code, this._shiftHeld);
@@ -336,14 +452,16 @@ class SoftKeyboard {
             }
 
             btn.classList.add('active');
+            this._pop.show(btn, code, this._legend(code, btn.dataset.label));
             this._down.add(code);
             this._keyboard.pressKey(code, this._shiftHeld);
         });
 
         btn.addEventListener('pointerup', (e) => {
             e.preventDefault();
+            this._pop.hide(btn);
             this._down.delete(code);
-            if (isBreak) { this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
+            if (isBreak) { this._breakHeld = false; this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
             if (isShift || isToggle) return;
             if (isGrph) {
                 this._grphHeld = false;
@@ -364,8 +482,9 @@ class SoftKeyboard {
         });
 
         btn.addEventListener('pointercancel', (e) => {
+            this._pop.hide(btn);
             this._down.delete(code);
-            if (isBreak) { this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
+            if (isBreak) { this._breakHeld = false; this._fm7.releaseBreak(); btn.classList.remove('active'); return; }
             if (isGrph) {
                 this._grphHeld = false;
                 this._keyboard.releaseKey(code);
@@ -411,6 +530,13 @@ class SoftKeyboard {
         const key = `${shift ? 1 : 0}|${caps ? 1 : 0}|${graph ? 1 : 0}|${kana ? 1 : 0}|${romReady ? 1 : 0}`;
         if (!force && key === this._prevGlyphState) return;
         this._prevGlyphState = key;
+        if (this._easyKeys) {
+            this._container.classList.toggle('kana', kana);
+            for (const [code, list] of this._easyKeys) {
+                if (LEGENDS.has(code)) for (const b of list) setLegend(b, this._legend(code, b.dataset.label));
+            }
+            return;
+        }
 
         for (const [code, btn] of this._keyElements) {
             if (!TYPEWRITER_CODES.has(code)) continue;
@@ -440,7 +566,8 @@ class SoftKeyboard {
 
     _startLabelRefresh() {
         setInterval(() => {
-            if (this._shown !== this._wanted()) this._rebuild();    // another machine
+            // another machine, or put away while a key was down
+            if (this._shown !== this._wanted() || (this._container.hidden && (this._down.size || this._breakHeld))) this._rebuild();
             this._updateModState();
             this._refreshKeyLabels();
         }, 100);
@@ -467,6 +594,14 @@ class SoftKeyboard {
         }
         window.addEventListener('orientationchange', onChange);
         window.addEventListener('resize', onChange);
+    }
+
+    /** Opened on an upright phone: move the page up by what is above the picture, if the lowest keys are cut off. */
+    settle() {
+        if (!this._easyKeys || !this._portrait) return;
+        const below = this._container.getBoundingClientRect().bottom - window.innerHeight;
+        const header = document.querySelector('.app-header')?.getBoundingClientRect().bottom || 0;
+        if (below > 0 && header > 0) window.scrollBy(0, Math.min(below, header));
     }
 
     show() { this._container.hidden = false; }

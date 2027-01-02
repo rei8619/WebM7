@@ -1,4 +1,5 @@
 // The keyboard of the PC-98: codes, a real keyboard, and one on the screen.
+import { PAGES, KeyPopup, buildEasy, easyKey, easySame, easyPairs, keyboardBar, phoneShape, setLegend } from './easykbd.js';
 import { holdButton } from './pads.js';
 import { RomajiInput, ROMAJI_MARKS } from './romaji.js';
 
@@ -142,18 +143,130 @@ const TEN = [
 const STICKY = new Set(['ShiftLeft', 'ShiftRight', 'ControlLeft', 'AltLeft']);
 const LOCKS = { CapsLock: 1, KanaMode: 2 };
 
-/** Build the keyboard in `box`. SHIFT, CTRL and GRPH stay down until the next key. */
-export function softKeyboard(box, keys, onHide) {
-    const sticky = new Map(), locks = {};
-    const make = (text, action) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = text;
-        b.onclick = action;
-        return b;
+
+// ---- the keyboard with big keys for a phone (easykbd.js)
+
+const FN = Array.from({ length: 10 }, (_, i) => [`F${i + 1}`, `f･${i + 1}`]);
+const VF = Array.from({ length: 5 }, (_, i) => [`F${i + 11}`, `vf･${i + 1}`]);
+const mods = (shift, w) => [easyKey('ShiftLeft', 'SHIFT', shift), ...easySame(w, [['ControlLeft', 'CTRL'], ['CapsLock', 'CAPS'], ['KanaMode', 'カナ'], ['AltLeft', 'GRPH']])];
+const FER = [['NonConvert', 'NFER'], ['Convert', 'XFER']];
+const EDIT = [['Insert', 'INS'], ['Delete', 'DEL'], ['PageUp', 'ROLL UP'], ['PageDown', 'ROLL DN'], ['Home', 'HOME'], ['End', 'HELP'], ['Pause', 'STOP'], ['PrintScreen', 'COPY']];
+export const EASY = {
+    yen: 'IntlYen', bracket: 'Backslash', fn: FN,
+    mods: {
+        tall: [...mods(1.4, 1), ...easySame(1.2, FER), easyKey('Backspace', 'BS', 2.2)],
+        left: [mods(1, 1), [easyKey('Escape', 'ESC'), ...easySame(1, FER), easyKey('Space', 'スペース', 2)]],
+    },
+    edit: {
+        tall: [easySame(2, FN.slice(0, 5)), easySame(2, FN.slice(5)), easySame(2, VF), easySame(2, EDIT.slice(0, 5)), easySame(2, [...EDIT.slice(5), ['Tab', 'TAB'], ['NumpadEnter', 'RET']])],
+        right: [easySame(1, VF), ...easyPairs(EDIT)],
+    },
+};
+const PRINTED = new Map([...MAIN, ...TEN].flat().filter((key) => key.name).reverse().map((key) => [key.name, key]));
+const kanaMark = (c) => (c === 'ﾞ' ? '゛' : c === 'ﾟ' ? '゜' : c.normalize('NFKC'));
+
+/**
+ * Build the keyboard in `box`. SHIFT, CTRL and GRPH stay down until the next key.
+ * `settings` keeps kbdFull (all keys at once on a phone too) and kbdPage; `save`
+ * is called when they change, `toPad` to go to the pad.
+ */
+export function softKeyboard(box, keys, { settings, save, onHide, toPad }) {
+    const sticky = new Map(), held = new Map(), pop = new KeyPopup();
+    let locks = new Map(), easy = null, shape = '', bits = 0, ten = false, romaji = null;
+    const kana = () => !!(bits & 2) && !keys.romaji.enabled;
+    const shift = () => sticky.has('ShiftLeft') || sticky.has('ShiftRight');
+    /** What a key gives now. */
+    const legend = (name, label) => {
+        const own = PRINTED.get(name);
+        if (!KANA[name] || !own) return { main: label };
+        if (kana()) return { main: kanaMark((shift() && KANA[name][1]) || KANA[name][0]), sub: shift() ? '' : own.label };
+        if (/^Key/.test(name)) return { main: shift() !== !!(bits & 1) ? own.label : own.label.toLowerCase() };
+        return shift() && own.up ? { main: own.up } : { main: own.label, sub: own.up };
     };
-    const shifted = () => box.classList.toggle('shifted', sticky.has('ShiftLeft') || sticky.has('ShiftRight'));
-    const drop = () => { for (const [name, el] of sticky) { keys.release(name); el.classList.remove('on'); } sticky.clear(); shifted(); };
+    const show = () => {
+        const on = keys.romaji.enabled;
+        box.classList.toggle('shifted', shift());
+        box.classList.toggle('kana', kana());
+        for (const [name, list] of locks) for (const b of list) b.classList.toggle('on', !!(bits & LOCKS[name]));
+        romaji.classList.toggle('on', on);
+        romaji.setAttribute('aria-pressed', on);
+        romaji.textContent = on && keys.romaji.pending ? `ローマ字 ${keys.romaji.pending}` : 'ローマ字';
+        if (easy) for (const [name, list] of easy) if (KANA[name]) for (const b of list) setLegend(b, legend(name, ''));
+    };
+    const drop = () => { for (const [name, el] of sticky) { keys.release(name); el.classList.remove('on'); } sticky.clear(); show(); };
+    const attach = (b, name) => {
+        if (STICKY.has(name)) {
+            b.classList.add('mod');
+            if (sticky.has(name)) { b.classList.add('on'); sticky.set(name, b); }     // still down from before the change
+            holdButton(b, () => {
+                if (sticky.has(name)) { keys.release(name); sticky.delete(name); b.classList.remove('on'); }
+                else { keys.press(name); sticky.set(name, b); b.classList.add('on'); }
+                show();
+            }, () => {});
+            return;
+        }
+        if (LOCKS[name]) { b.classList.add('lock'); locks.set(name, [...(locks.get(name) || []), b]); }
+        holdButton(b, () => { held.set(b, name); pop.show(b, name, legend(name, b.dataset.label)); keys.press(name); b.classList.add('active'); }, () => letGo(b));
+    };
+    const letGo = (b) => {
+        const name = held.get(b);
+        if (!held.delete(b)) return;        // the keyboard changed under the finger
+        pop.hide(b);
+        keys.release(name);
+        b.classList.remove('active');
+        if (!LOCKS[name]) drop();
+    };
+    const change = (o) => { Object.assign(settings, o); save(); build(); };
+    const PAD = { text: '🎮', title: 'ゲームパッドに切り替える', cls: 'pad', act: () => toPad() };
+    const close = (text) => ({ text, title: 'キーボードを閉じる', cls: 'small', act: onHide });
+    const romajiButton = { text: 'ローマ字', title: 'ローマ字で打つとカナが入ります（例：ka → カ）', cls: 'small romaji', act: () => { keys.setRomaji(!keys.romajiActive); show(); } };
+
+    function build() {
+        for (const b of [...held.keys()]) letGo(b);
+        pop.clear();
+        locks = new Map();
+        shape = phoneShape();
+        const big = !!shape && !settings.kbdFull, split = big && shape === 'wide';
+        box.classList.toggle('easy', big);
+        box.classList.toggle('split', split);
+        box.classList.toggle('ten', !big && ten);
+        if (big) {
+            const page = PAGES.some(([id]) => id === settings.kbdPage) ? settings.kbdPage : 'abc';
+            const bar = keyboardBar([
+                ...(split ? [] : [PAD]),
+                ...PAGES.map(([id, text]) => ({ text: split ? text : text.replace('数字・', '数・'), on: id === page, act: () => change({ kbdPage: id }) })),
+                ...(split ? [{ ...PAD, text: '🎮 パッド' }] : []),
+                romajiButton, { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => change({ kbdFull: true }) }, close(split ? '閉じる' : '×'),
+            ]);
+            const made = buildEasy(EASY, page, split, bar, attach);
+            easy = made.keys;
+            box.replaceChildren(made.box);
+        } else {
+            easy = null;
+            const bar = keyboardBar([
+                ...(shape ? [{ ...PAD, text: '🎮 パッド' }] : []),
+                { text: ten ? '文字キー' : 'テンキー等', title: 'テンキーと編集のキー', cls: 'swap', act: () => { ten = !ten; build(); } }, romajiButton,
+                ...(shape ? [{ text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => change({ kbdFull: false }) }] : []), close('閉じる'),
+            ]);
+            bar.classList.add('kbd-bar');
+            box.replaceChildren(bar, allKeys(attach));
+        }
+        romaji = box.querySelector('.romaji');
+        show();
+    }
+    addEventListener('resize', () => { if (phoneShape() !== shape) build(); });
+    keys.romaji.onChange = show;
+    build();
+    return {
+        /** Let go of everything. */
+        release() { for (const b of [...held.keys()]) letGo(b); drop(); },
+        /** Show the locks as the machine has them. */
+        lamps(now) { if (now !== bits || romaji.getAttribute('aria-pressed') !== String(keys.romaji.enabled)) { bits = now; show(); } },
+    };
+}
+
+/** All keys as they are printed on the real keyboard. */
+function allKeys(attach) {
     const area = document.createElement('div');
     area.className = 'kbd-pages';
     for (const rows of [MAIN, TEN]) {
@@ -169,56 +282,25 @@ export function softKeyboard(box, keys, onHide) {
                 line.append(b);
                 if (!key.name) continue;
                 b.type = 'button';
+                b.dataset.label = key.label;
                 const kana = KANA[key.name];
                 if (key.label.length > 1) b.classList.add('small');
                 if (kana) {
                     // letter, its shifted sign, kana, its shifted kana: as printed on the keys
-                    for (const [name, text] of [['c', key.label], ['s', key.up], ['k', kana[0].normalize('NFKC')], ['j', (kana[1] || '').normalize('NFKC')]]) {
+                    for (const [name, text] of [['c', key.label], ['s', key.up], ['k', kanaMark(kana[0])], ['j', kana[1] ? kanaMark(kana[1]) : '']]) {
                         const s = document.createElement('i');
                         s.className = name;
-                        s.textContent = text === '\u3099' ? '゛' : text === '\u309A' ? '゜' : text;
+                        s.textContent = text;
                         b.append(s);
                     }
                     b.classList.add('print');
                 } else b.append(key.label);
                 b.setAttribute('aria-label', key.name === 'Enter' || key.name === 'NumpadEnter' ? 'リターン' : key.label);
-                if (STICKY.has(key.name)) {
-                    holdButton(b, () => {
-                        if (sticky.has(key.name)) { keys.release(key.name); sticky.delete(key.name); b.classList.remove('on'); }
-                        else { keys.press(key.name); sticky.set(key.name, b); b.classList.add('on'); }
-                        shifted();
-                    }, () => {});
-                } else {
-                    if (LOCKS[key.name]) locks[key.name] = b;
-                    holdButton(b, () => { keys.press(key.name); b.classList.add('active'); },
-                        () => { keys.release(key.name); b.classList.remove('active'); if (!LOCKS[key.name]) drop(); });
-                }
+                attach(b, key.name);
             }
             el.append(line);
         }
         area.append(el);
     }
-    const bar = document.createElement('div');
-    bar.className = 'kbd-bar';
-    const swap = make('テンキー・編集', () => { swap.textContent = box.classList.toggle('ten') ? '文字キー' : 'テンキー・編集'; });
-    swap.className = 'swap';
-    const romaji = make('ローマ字', () => { keys.setRomaji(!keys.romajiActive); show(); });
-    romaji.title = 'ローマ字で打つとカナが入ります（例：ka → カ）';
-    const show = () => {
-        const on = keys.romaji.enabled;
-        romaji.classList.toggle('on', on);
-        romaji.setAttribute('aria-pressed', on);
-        romaji.textContent = on && keys.romaji.pending ? `ローマ字 ${keys.romaji.pending}` : 'ローマ字';
-    };
-    keys.romaji.onChange = show;
-    bar.append(swap, romaji, make('閉じる', () => { drop(); onHide(); }));
-    box.append(bar, area);
-    return {
-        /** Show the locks as the machine has them. */
-        lamps(bits) {
-            for (const name in locks) locks[name].classList.toggle('on', !!(bits & LOCKS[name]));
-            box.classList.toggle('kana', !!(bits & 2) && !keys.romaji.enabled);
-            show();
-        },
-    };
+    return area;
 }

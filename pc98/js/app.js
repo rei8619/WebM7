@@ -22,7 +22,7 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
     midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, lines: 255, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
-    rapid: true, view: 'side', touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
+    rapid: true, view: 'side', kbdFull: false, kbdPage: 'abc', touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 // Settings from before the fifth small button: everything else stays as it was.
@@ -1190,8 +1190,9 @@ for (const b of document.querySelectorAll('[data-hold]')) {
 }
 for (const b of document.querySelectorAll('[data-tap]')) b.onclick = () => command(b.dataset.tap, true, b);
 
-const kbd = softKeyboard($('keyboard'), keys, () => showKeyboard(false));
+const kbd = softKeyboard($('keyboard'), keys, { settings, save: saveSettings, onHide: () => showKeyboard(false), toPad: () => useControls('pad') });
 function showKeyboard(on) {
+    if (!on) kbd.release();
     $('keyboard').hidden = !on;
     document.body.classList.toggle('typing', on);
     $('show-keyboard').textContent = on ? 'キーボードを閉じる' : 'キーボードを出す';
@@ -1789,7 +1790,7 @@ addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false)
 
 const KINDS98 = { fdd: 'フロッピー', hdd: 'ハードディスク', cd: 'CD-ROM' };
 const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て', ['touch', 'controller', 'rapid', 'pad', 'mousing']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
-    ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'view']]];
+    ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'view', 'kbdFull', 'kbdPage']]];
 const stateSlot = (slot) => (slot === 'auto' ? '自動（続きから）' : slot === 'last' ? '自動（前回の続き）' : (SLOTS.find(([id]) => id === slot) || [0, slot])[1]);
 const slotKey = (id) => JSON.parse(id);     // [game, slot], or a slot alone from before
 const inPages = (id) => store.keysOf('pages', store.pageRange(id));

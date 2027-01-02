@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/softkbd.css">
+<link rel="stylesheet" href="css/easykbd.css">
 </head>
 <body>
 
@@ -1297,7 +1298,8 @@
         <h2>スマートフォン / タブレット</h2>
         <p>タッチ端末では画面下部にソフトウェアキーボードを表示します。キーをタップしてシミュレータに入力できます。</p>
         <ul>
-        <li><strong>縦向き専用レイアウト</strong> — 縦向きのスマートフォンでは、カーソルキー・編集キー・テンキーをメインキーの下段にまとめた縦長専用レイアウトへ自動で切り替わり、キーを大きく描画します。画面の回転に追従します</li>
+        <li><strong>大きいキー</strong> — スマートフォンでは、キーを「文字」「数字・記号」「F・編集」のページに分けて大きく表示し、横向きでは左右に分けます。「全キー」で全部のキーの並びに、🎮 でゲームパッドに替わります</li>
+        <li><strong>縦向き専用レイアウト</strong> — 「全キー」の並びは、縦向きのスマートフォンでは、カーソルキー・編集キー・テンキーをメインキーの下段にまとめた縦長専用レイアウトへ自動で切り替わり、キーを大きく描画します。画面の回転に追従します</li>
         <li><strong>画面直下にドック</strong> — ソフトウェアキーボードは画面のすぐ下に表示されます。右上の <code>×</code> で閉じ、モバイルアクションバーのキーボードボタンで再表示できます</li>
         </ul>
 
@@ -8660,6 +8662,7 @@ document.getElementById('copyrightYear').textContent =
                 sk.hidden = !show;
                 kbdBtn.classList.toggle('active', show);
                 localStorage.setItem('webm7.ui.vkbd', show ? '1' : '0');
+                if (show) window.softKbd?.settle();
             }
         });
     }

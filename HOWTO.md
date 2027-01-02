@@ -38,6 +38,7 @@ icons/              PWA アイコン一式（192/512/maskable/apple-touch/favico
 css/
   style.css         スタイルシート（機種テーマ・スキン・ハードウェアパネルの配色を含む）
   softkbd.css       ソフトウェアキーボードのスタイル
+  easykbd.css       スマートフォン用の大きいキーのスタイル（pc98/css/ と同じ内容に保つ）
 assets/
   granite.png       FM77AV40SX スキンの前面パネルのテクスチャ
   altroms/          同梱の互換 ROM セット（独立実装。本体は MIT License、漢字字形の扱いはルートの LICENSE-Shinonome.md）
@@ -67,6 +68,7 @@ core/               エンジン（ブラウザに依存しない中核）とブ
   audio-worklet-processor.js  音声の再生処理
   fdd_sound.js      FDD動作音合成（シーク・ヘッドロード・モーター・挿入/取出し音）
   softkbd.js        ソフトウェアキーボード
+  easykbd.js        スマートフォン用の大きいキー（pc98/js/ と同じ内容に保つ）
   cgrom_glyph.js    キートップ用の文字描画
   guide_balloons.js 初回の操作案内（吹き出し）
 ```

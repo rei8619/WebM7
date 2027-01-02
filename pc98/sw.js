@@ -1,7 +1,7 @@
 // Works without a network once it was opened. Its scope is this folder only.
-const PREFIX = 'web98-', CACHE = `${PREFIX}28`;
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
-    ...['app', 'audio', 'audio-worklet', 'backup', 'backup_panel', 'cd', 'cheats', 'cleanpcm', 'config', 'keys', 'machine', 'midistate', 'pack-worker', 'pads', 'romaji', 'roms', 'soundset', 'store', 'synth-worker'].map((n) => `js/${n}.js`),
+const PREFIX = 'web98-', CACHE = `${PREFIX}29`;
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'css/easykbd.css', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
+    ...['app', 'audio', 'audio-worklet', 'backup', 'backup_panel', 'cd', 'cheats', 'cleanpcm', 'config', 'easykbd', 'keys', 'machine', 'midistate', 'pack-worker', 'pads', 'romaji', 'roms', 'soundset', 'store', 'synth-worker'].map((n) => `js/${n}.js`),
     ...['np2', 'np2kai', 'np21kai', 'mt32', 'sc55'].flatMap((n) => [`wasm/${n}.js`, `wasm/${n}.wasm`]), 'wasm/font.bmp'];
 
 self.addEventListener('install', (e) => {

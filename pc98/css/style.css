@@ -73,7 +73,7 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
 
 #keyboard { grid-column: 1 / -1; grid-row: 5 / -1; align-self: end; padding: 4px; background: var(--panel); width: 100%; justify-self: center; }
 .kbd-bar { display: flex; gap: 6px; padding-bottom: 5px; } .kbd-bar button { flex: 1; min-height: 34px; padding: 2px; font-size: 13px; }
-.kbd-bar button.on { background: var(--on); border-color: var(--on); color: #10180c; }
+.ek-bar button.on { background: var(--on); border-color: var(--on); color: #10180c; }
 .kbd-page { flex: 1 1 0; min-width: 0; } .kbd-page + .kbd-page, #keyboard.ten .kbd-page { display: none; } #keyboard.ten .kbd-page + .kbd-page { display: block; }
 .kbd-row { display: flex; gap: 3px; margin-bottom: 4px; }
 .key, .gap { flex: 1 1 0; min-width: 0; }
@@ -205,3 +205,15 @@ dialog.ask { width: 360px; max-height: 88dvh; overflow: auto; } dialog.ask label
 dialog.ask input, dialog.ask select { background: var(--key); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 16px; width: 62%; min-width: 0; } dialog.ask summary { min-height: 40px; line-height: 40px; } dialog.ask .wrong { color: var(--accent); }
 dialog.ask .hint { color: var(--dim); font-size: 13px; }
 @media (min-width: 760px), (orientation: landscape) and (max-height: 600px) { #cheat-bar { position: absolute; z-index: 3; bottom: 0; left: 0; background: #22252bd0; padding: 4px; } #cheat-bar button { min-height: 34px; padding: 2px 6px; font-size: 12px; } }
+/* The keyboard with big keys (easykbd.css) */
+#keyboard { --ek-main: #414854; --ek-other: #2b2f37; --ek-line: #555d6a; --ek-dim: #c0c4ca; --ek-text: #f2f0ea; z-index: 2; }
+.ek button { min-height: 0; } .ek .ek-tab { min-height: 36px; } @media (min-width: 386px) { .ek-tall .ek-tab { padding: 0 5px; font-size: 12.5px; } }
+@media (orientation: landscape) and (max-height: 600px) {
+  body { --kbd-side: clamp(170px, calc((100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) * .28), 250px); }
+  #keyboard.split { align-self: stretch; height: auto; min-height: 0; padding: 0 2px; background: none; pointer-events: none; z-index: 4; }
+  #app:has(#keyboard.split:not([hidden])) { grid-template-columns: calc(var(--kbd-side) + 4px) minmax(0, 1fr) calc(var(--kbd-side) + 4px); }
+  #app:has(#keyboard.split:not([hidden])) :is(.tools, #switch, #resets) { display: none !important; }
+  body[data-view=side] #app:has(#keyboard.split:not([hidden])) #screen { align-items: flex-start; }
+  body:is([data-view=big], [data-view=picture]) #keyboard.split { --ek-main: #41485499; --ek-other: #2b2f3799; }
+  body:is([data-view=big], [data-view=picture]) #keyboard.split button { text-shadow: 0 0 3px #000, 0 0 3px #000; } body:is([data-view=big], [data-view=picture]) #keyboard.split [aria-pressed=true] { text-shadow: none; }
+}
