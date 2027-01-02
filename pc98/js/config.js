@@ -82,6 +82,7 @@ export const PRESETS = [
     ['vm', 'PC-9801VM（V30・10MHz）', { cpu: 'v30', mhz: 10, memory: 0, board: 2 }],
     ['vx', 'PC-9801VX（286・10MHz）', { cpu: '286', mhz: 10, memory: 3, board: 4 }],
     ['ra', 'PC-9801RA・DA（386・20MHz）', { cpu: '386', mhz: 20, memory: 7, board: 4 }],
+    ['uw', 'PC-9821・486＋Sound Blaster 16（ウルティマUWなど）', { cpu: '486dx', mhz: 66, memory: 7, board: 0x41 }],
     ['bx', 'PC-9821・486（66MHz）', { cpu: '486dx', mhz: 66, memory: 13, board: 4 }],
 ];
 

@@ -635,6 +635,19 @@ index 01bf457..7e00239 100755
  
  	vol = beepcfg.vol;
  	bev = bp->event;
+diff --git a/sound/ct1741g.c b/sound/ct1741g.c
+index 408aa99..ccc5188 100644
+--- a/sound/ct1741g.c
++++ b/sound/ct1741g.c
+@@ -12,7 +12,7 @@
+ #include <sound/fmboard.h>
+ #include <math.h>
+ 
+-#define CT1741_WAVE_VOL_SHIFT	13
++#define CT1741_WAVE_VOL_SHIFT	14	/* W98: a full 8-bit sample is a full 16-bit one; 13 clipped */
+ 
+ typedef void (SOUNDCALL* CT1741FN)(DMA_INFO* ct, SINT32* pcm, UINT count);
+ 
 diff --git a/sound/opl3.c b/sound/opl3.c
 index 9b7d2e6..3be00a8 100755
 --- a/sound/opl3.c
@@ -846,7 +859,7 @@ index 976688d..ef205c1 100755
  			OEMCHAR	path[MAX_PATH];
  			void* buf;
 diff --git a/sound/pcm86c.c b/sound/pcm86c.c
-index 2c7de4f..6b9fc8a 100755
+index 2c7de4f..9de65de 100755
 --- a/sound/pcm86c.c
 +++ b/sound/pcm86c.c
 @@ -33,7 +33,7 @@ static void trace_fmt_ex(const char *fmt, ...)
@@ -858,6 +871,16 @@ index 2c7de4f..6b9fc8a 100755
  
  /* 32,24,16,12, 8, 6, 4, 3 - 最少公倍数: 96 */
  /*  3, 4, 6, 8,12,16,24,32 */
+@@ -244,8 +244,7 @@ void pcm86_setnextintr(void) {
+ 				clk = clk25_128[pcm86->fifo & 7];
+ 			}
+ 			/* cntは最大 8000h で 32bitで収まるように… */
+-			clk *= cnt;
+-			clk >>= 7;
++			clk = (SINT32)(((UINT64)clk * cnt) >> 7);	/* W98: 8-bit mono at 4134 Hz did not fit, and the event never ended */
+ //			clk++;						/* roundup */
+ 			//clk--;						/* roundup */
+ 			//if (clk > 1) clk--;
 diff --git a/sound/psggenc.c b/sound/psggenc.c
 index 18deadc..fc1cad0 100755
 --- a/sound/psggenc.c

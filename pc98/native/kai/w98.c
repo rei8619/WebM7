@@ -330,6 +330,9 @@ API void w98_volume14(int which, int v) { if (which >= 0 && which < 6) np2cfg.vo
 
 int main(void) {
 	np2cfg.usefmgen = 0;		/* the sound of Neko Project II, unless the page asks for fmgen */
+#if defined(SUPPORT_PEGC)
+	np2cfg.usepegcplane = 1;	/* the PC-9821 of 256 colours has the plane mode too */
+#endif
 	volumes_init();
 	w98_settings();
 	keystat_initialize();
