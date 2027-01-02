@@ -399,7 +399,7 @@ index e67bfb8..d4802b7 100644
  	I286_FLAG &= ~(O_FLAG);
  	if (I286_OV) {
 diff --git a/src/io/gdc.c b/src/io/gdc.c
-index eba54fe..cff74f6 100644
+index eba54fe..57778a1 100644
 --- a/src/io/gdc.c
 +++ b/src/io/gdc.c
 @@ -488,6 +488,8 @@ static void IOOUTCALL gdc_o68(UINT port, REG8 dat) {
@@ -415,7 +415,7 @@ index eba54fe..cff74f6 100644
  	if (!(dat & 0xf8)) {
  		bit = (dat >> 1) & 3;
  		dat &= 1;
-+		if ((bit == 0) && dat && (s_palwant == 1)) return;
++		if ((bit == 0) && dat && w98pal_keeps8()) return;
  		if (!(((gdc.mode2 >> bit) ^ dat) & 1)) {
  			return;
  		}

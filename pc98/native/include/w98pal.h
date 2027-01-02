@@ -7,14 +7,17 @@
 #define W98PAL_WAIT 10		/* frames: a program for both ways writes its 16 colours right after */
 
 static int s_palwant = 0;			/* 0: find out, 1: always 8 colours, 2: as the program says */
-static UINT8 s_palreg[4], s_palgot, s_palauto, s_palwait, s_palrun;
-static UINT8 s_palset[4][4];		/* the last sets that could be for 16 colours */
-static UINT16 s_palnums;			/* palette numbers used since the 16 colours are on */
+static UINT8 s_palreg[4], s_palgot, s_palauto, s_palwait;
+static UINT8 s_palset[16][4];		/* numbers and their colours, in case it is for 16 after all */
+static UINT16 s_palnums;			/* which of them */
 
 static void IOOUTCALL gdc_o6a(UINT port, REG8 dat);
 
-static void w98pal_clear(void) { s_palgot = s_palwait = s_palrun = 0; s_palnums = 0; }
+static void w98pal_clear(void) { s_palgot = s_palwait = 0; s_palnums = 0; }
 void w98pal_reset(void) { w98pal_clear(); s_palauto = 0; }
+
+/* The BIOS may turn the 16 colours on with every palette: that would make the picture flicker between the two */
+static BOOL w98pal_keeps8(void) { return (s_palwant == 1) || ((s_palwant == 0) && s_palauto); }
 
 static void w98pal_to8(void) {
 	int		i;
@@ -25,10 +28,32 @@ static void w98pal_to8(void) {
 	s_palauto = 1;
 }
 
+static void w98pal_to16(void) {
+	UINT16	nums = s_palnums;
+	int		n;
+
+	w98pal_reset();
+	gdc_o6a(0x6a, 1);
+	for (n = 0; n < 16; n++) {
+		if (!((nums >> n) & 1)) continue;
+#if defined(SUPPORT_PC9821)
+		gdc.anareg[n * 3 + 0] = s_palset[n][1];
+		gdc.anareg[n * 3 + 1] = s_palset[n][2];
+		gdc.anareg[n * 3 + 2] = s_palset[n][0];
+#endif
+		gdc_setanalogpal(n, offsetof(RGB32, p.g), s_palset[n][1]);
+		gdc_setanalogpal(n, offsetof(RGB32, p.r), s_palset[n][2]);
+		gdc_setanalogpal(n, offsetof(RGB32, p.b), s_palset[n][0]);
+	}
+	gdc.palnum = s_palreg[3];
+	s_palnums = 0xffff;
+}
+
 /* A write to one of the ports: 3 = A8, 1 = AA, 2 = AC, 0 = AE. TRUE: it is done */
 static BOOL w98pal_write(int reg, REG8 dat) {
-	int		i, n;
 	REG8	num;
+	BOOL	high;
+	BOOL	analog;
 
 	if (s_palwant || (gdc.analog & ~(1 << GDCANALOG_16))) return FALSE;
 	s_palreg[reg] = (UINT8)dat;
@@ -36,49 +61,30 @@ static BOOL w98pal_write(int reg, REG8 dat) {
 	if (s_palgot != 15) return FALSE;
 	s_palgot = 0;
 	num = s_palreg[3];
-	if (gdc.analog & (1 << GDCANALOG_16)) {
-		if (num < 16) {
-			s_palnums |= 1 << num;
-		}
-		else if (!((num | s_palreg[0] | s_palreg[1] | s_palreg[2]) & 0x88)) {
-			for (i = n = 0; i < 16; i++) n += (s_palnums >> i) & 1;
-			if (n >= 4) return FALSE;
-			if (s_palauto) {
-				w98pal_to8();
-				return TRUE;
-			}
-			s_palwait = W98PAL_WAIT;
+	analog = (gdc.analog & (1 << GDCANALOG_16)) != 0;
+	high = ((num | s_palreg[0] | s_palreg[1] | s_palreg[2]) & 0x88) != 0;	/* no colour of 8 has this */
+	if (num > 15) {
+		if (high) return FALSE;
+		if (!analog) {
+			s_palnums = 0;
 			return FALSE;
 		}
-		/* four numbers: it does know the 16 colours */
-		for (i = n = 0; i < 16; i++) n += (s_palnums >> i) & 1;
-		if (n >= 4) s_palwait = 0;
+		if (s_palnums == 0xffff) return FALSE;		/* it knows the 16 colours */
+		s_palwait = W98PAL_WAIT;
+		return FALSE;
 	}
-	else if (s_palauto) {
-		/* wrong after all? Four numbers in a row are a palette of 16 */
-		if ((num > 15) || (s_palrun && (num != s_palset[s_palrun - 1][3] + 1))) s_palrun = 0;
-		if (num > 15) return FALSE;
-		CopyMemory(s_palset[s_palrun++], s_palreg, 4);
-		if (s_palrun == 4) {
-			w98pal_reset();
-			gdc_o6a(0x6a, 1);
-			for (i = 0; i < 4; i++) {
-				num = s_palset[i][3];
-				s_palnums |= 1 << num;
-#if defined(SUPPORT_PC9821)
-				gdc.anareg[num * 3 + 0] = s_palset[i][1];
-				gdc.anareg[num * 3 + 1] = s_palset[i][2];
-				gdc.anareg[num * 3 + 2] = s_palset[i][0];
-#endif
-				gdc_setanalogpal(num, offsetof(RGB32, p.g), s_palset[i][1]);
-				gdc_setanalogpal(num, offsetof(RGB32, p.r), s_palset[i][2]);
-				gdc_setanalogpal(num, offsetof(RGB32, p.b), s_palset[i][0]);
-			}
-			gdc.palnum = num;
-			return TRUE;
-		}
+	/* a number, or 8 colours with a black #3 */
+	CopyMemory(s_palset[num], s_palreg, 4);
+	s_palnums |= 1 << num;
+	if (!high) return FALSE;
+	if (analog) {
+		s_palnums = 0xffff;
+		s_palwait = 0;
+		return FALSE;
 	}
-	return FALSE;
+	if (!s_palauto) return FALSE;
+	w98pal_to16();
+	return TRUE;
 }
 
 /* Once a frame */

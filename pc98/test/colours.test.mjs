@@ -19,7 +19,7 @@ async function start(want) {
     run(500);
     return { m, run, press, colours };
 }
-const K1 = 0x01, K2 = 0x02, K3 = 0x03;
+const K1 = 0x01, K2 = 0x02, K3 = 0x03, K4 = 0x04, K5 = 0x05;
 const EIGHT = ['0,0,0', '0,0,255', '255,0,0', '0,255,255', '0,255,0', '255,0,255', '255,255,0', '255,255,255'];
 const SIXTEEN = EIGHT.map((_, n) => [15 - n, n, 5].map((v) => v * 17).join());
 
@@ -33,6 +33,10 @@ a.m.load(st); a.run(30); assert.deepEqual(a.colours().slice(0, 7), SIXTEEN.slice
 const b = await start(0);
 b.press(K3); assert.deepEqual(b.colours(), SIXTEEN, 'a game that sets both is left alone');
 b.press(K2); assert.deepEqual(b.colours(), SIXTEEN);
+
+const f = await start(0);
+f.press(K1); f.press(K5); assert.deepEqual(f.colours(), ['0,0,0', '0,0,255', '255,0,0', '0,0,0', '0,255,0', '255,0,255', '255,255,0', '255,255,255'], 'small numbers are no palette of 16');
+f.press(K4); for (let i = 0; i < 120; i++) { f.run(1); assert.deepEqual(f.colours(), EIGHT, 'no flicker'); }
 
 const c = await start(2);
 c.press(K1); assert.equal(c.colours()[7], [6, 3, 4].map((v) => v * 17).join(), 'as the program says: the fault of the old game');

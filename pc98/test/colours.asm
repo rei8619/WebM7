@@ -1,4 +1,5 @@
 ; A boot disk for the tests: a game for 8 colours on a machine that was left in the mode of 16.
+; Key 4: turns 16 on and sets one for 8, over and over, as a flashing title does. Key 5: colours that count up, 3 black.
 ; Key 1: sets a palette for 8 colours again. Key 2: one of 16. Key 3: for 8 and 16, one after the other.
 	bits 16
 	org 0
@@ -29,12 +30,40 @@ main:
 	je eight
 	cmp al, '2'
 	je sixteen
+	cmp al, '4'
+	je flash
+	cmp al, '5'
+	je count
 	cmp al, '3'
 	jne main
 	mov al, 1
 	out 0x6a, al
 	call set8
 	call set16
+	jmp main
+flash:
+	mov al, 1
+	out 0x6a, al
+	mov cx, 0x4000
+	loop $
+	call set8
+	mov cx, 0x4000
+	loop $
+	jmp flash
+count:
+	xor dl, dl
+.more:
+	mov al, dl
+	out 0xa8, al
+	mov al, 0x13
+	out 0xaa, al
+	mov al, 0x26
+	out 0xac, al
+	mov al, 0x04
+	out 0xae, al
+	inc dl
+	cmp dl, 8
+	jne .more
 	jmp main
 eight:
 	call set8
