@@ -62,7 +62,7 @@ function ask(text, yes = ['はい'], no = 'やめる') {
     });
 }
 const time = (t) => new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const bytesText = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+const bytesText = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 
 // ---- the machine
 
@@ -1436,13 +1436,17 @@ const pages = {
     cheat: async () => { if (!running) await findGame(); await gameCheats(); showCheats(); },
     backup: () => { if (!backup.working) backup.show(backupNote); backupNote = ''; },
     about: async () => {
-        if (!navigator.storage || !navigator.storage.estimate) return;
-        const { usage, quota } = await navigator.storage.estimate();
-        $('storage').textContent = `このサイト全体の使用量：${bytesText(usage)}（上限の目安 ${bytesText(quota)}）`;
+        $('storage').textContent = await storageText();
     },
 };
+async function storageText() {
+    if (!navigator.storage || !navigator.storage.estimate) return '';
+    const { usage, quota } = await navigator.storage.estimate();
+    return `このサイト全体の使用量：${bytesText(usage)}（上限の目安 ${bytesText(quota)}）`;
+}
 function openSheet(page) {
     sheetPage = page;
+    picked = null;
     $('sheet').hidden = false;
     if (!$('keyboard').hidden) showKeyboard(false);
     for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== page;
@@ -1467,8 +1471,9 @@ const button = (text, action, on = false) => {
 async function showDisks() {
     describe().then((t) => { $('now').textContent = `今の設定　${t}`; });
     showFolder();
-    const [list, changed] = [await store.all('disks'), new Set()];
-    for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
+    storageText().then((t) => { $('disk-storage').textContent = t; }).catch(() => {});
+    const list = await store.all('disks'), changed = await writtenPages();
+    if (machine) for (const d of machine.disks.values()) if (d.pages.size) changed.set(d.id, d.pages.size);
     const names = new Map(list.map(([id, d]) => [id, d.name]));
     $('drives').replaceChildren(...DRIVES.flatMap((drive) => {
         const [label, kind, i] = drive, id = settings.drives[kind][i];
@@ -1481,6 +1486,9 @@ async function showDisks() {
     if (Object.values(settings.drives).flat().filter(Boolean).length > 1) $('drives').append(button('⏏ まとめてイジェクト', () => eject(DRIVES)));
     list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
     const box = $('disk-list');
+    $('pick-disks').hidden = !!picked || !list.length;
+    $('pick-bar').hidden = !picked;
+    if (picked) { showPicking(box, list, changed); return; }
     box.replaceChildren(...list.map(([id, d]) => {
         const item = el('div', '', { className: 'item' });
         const p = el('p', d.name + ' ');
@@ -1505,16 +1513,89 @@ async function showDisks() {
             button('削除', async () => {
                 if (inUse(id)) { toast('使用中です。先にドライブから出してください'); return; }
                 if (!await ask(`「${d.name}」を端末から削除しますか？ このディスクを使うステートセーブも読めなくなります。`)) return;
-                await clearPages(id); await store.write([['disks', id], ['images', id]]); kept.delete(id);
-                for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (v === id ? null : v));
-                { const { [id]: gone, ...others } = settings.games; settings.games = others; }
-                saveSettings(); refresh();
+                await removeDisks([id]);
+                refresh();
             }));
         item.append(p, b, more);
         return item;
     }));
     if (!list.length) box.append(el('p', 'まだディスクがありません。', { className: 'hint' }));
 }
+/** How many pages were written to each disk: id -> number. */
+async function writtenPages() {
+    const n = new Map();
+    for (const [id] of await store.keysOf('pages')) n.set(id, (n.get(id) || 0) + 1);
+    return n;
+}
+async function removeDisks(ids) {
+    await keepDisks();
+    const list = [];
+    for (const id of ids) list.push(...(await store.keysOf('pages', store.pageRange(id))).map((key) => ['pages', key]), ['disks', id], ['images', id]);
+    await store.write(list);
+    const gone = new Set(ids);
+    if (Object.values(settings.drives).flat().some((id) => gone.has(id))) $('again').hidden = true;
+    for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (gone.has(v) ? null : v));
+    settings.games = Object.fromEntries(Object.entries(settings.games).filter(([id]) => !gone.has(id)));
+    for (const id of ids) kept.delete(id);
+    saveSettings();
+}
+
+// ---- choose the disks that are not needed any more, and delete them together
+
+let picked = null;              // the ids that are chosen; null: the list is as usual
+const stateDisks = new Map();   // key and time of a state -> the ids of its disks
+/** How many states need each disk: id -> number. The states are big: one after another, and each only once. */
+async function statesOfDisks() {
+    const n = new Map();
+    for (const [key, info] of await store.all('stateinfo')) {
+        const name = JSON.stringify([key, info.time]);
+        if (!stateDisks.has(name)) { const s = await store.get('states', key); stateDisks.set(name, s ? s.disks.map((d) => d.id) : []); }
+        for (const id of stateDisks.get(name)) n.set(id, (n.get(id) || 0) + 1);
+    }
+    return n;
+}
+let pickedNow = null;           // { list, room } as they are shown
+function showPicking(box, list, changed) {
+    const room = new Map(list.map(([id, d]) => [id, d.base + (changed.get(id) || 0) * 4096]));
+    pickedNow = { list, room, changed };
+    for (const id of picked) if (!room.has(id) || inUse(id)) picked.delete(id);
+    const notes = new Map();
+    box.replaceChildren(...list.map(([id, d]) => {
+        const item = el('label', '', { className: 'item pick' }), tick = el('input', '', { type: 'checkbox', checked: picked.has(id), disabled: inUse(id) });
+        const text = el('span', d.name + ' '), note = el('small', `${{ hdd: 'HDD', fdd: 'FD', cd: 'CD-ROM' }[d.kind]}・${bytesText(room.get(id))}${changed.has(id) ? '・書き込みあり' : ''}${inUse(id) ? '・使用中（消せません）' : ''}`);
+        tick.onchange = () => { if (tick.checked) picked.add(id); else picked.delete(id); pickedSum(); };
+        text.append(note);
+        notes.set(id, note);
+        item.append(tick, text);
+        return item;
+    }));
+    pickedSum();
+    statesOfDisks().then((n) => { for (const [id, note] of notes) if (n.has(id)) note.textContent += `・ステートセーブ${n.get(id)}個が使用`; }).catch((e) => console.error(e));
+}
+function pickedSum() {
+    const sum = [...picked].reduce((n, id) => n + pickedNow.room.get(id), 0);
+    $('pick-sum').textContent = picked.size ? `${picked.size}個を選択中・約${bytesText(sum)}空きます` : '消すものを選んでください';
+    $('pick-delete').disabled = !picked.size;
+}
+async function deletePicked() {
+    const ids = [...picked], { list, room, changed } = pickedNow;
+    const names = list.filter(([id]) => picked.has(id)).map(([, d]) => `・${d.name}`);
+    const states = await statesOfDisks(), written = ids.filter((id) => changed.has(id)).length, used = ids.filter((id) => states.has(id)).length;
+    const text = [`${ids.length}個を端末から削除しますか？（約${bytesText(ids.reduce((n, id) => n + room.get(id), 0))}）`,
+        ...names.slice(0, 6), ...(names.length > 6 ? [`ほか${names.length - 6}個`] : []), '',
+        ...(written ? [`${written}個には、ゲームの中のセーブなどの書き込みがあります。一緒に消えます。`] : []),
+        ...(used ? [`${used}個は、ステートセーブが使っています。そのステートセーブは読めなくなります。`] : []),
+        '消すと元に戻せません。'];
+    if (!await ask(text.join('\n'))) return;
+    if (ids.some(inUse)) { toast('使用中のディスクがあります。先にドライブから出してください'); refresh(); return; }
+    await removeDisks(ids);
+    picked = null;
+    toast(`${ids.length}個を削除しました`);
+    refresh();
+}
+$('pick-disks').onclick = () => { picked = new Set(); refresh(); };
+$('pick-cancel').onclick = () => { picked = null; refresh(); };
+$('pick-delete').onclick = () => deletePicked().catch((e) => failed('削除できませんでした', e));
 const inUse = (id) => !!machine && running && Object.values(machine.slots).flat().includes(id);
 async function clearPages(id) { await keepDisks(); await store.write((await store.all('pages', store.pageRange(id))).map(([key]) => ['pages', key])); }
 async function exportDisk(id, d) {

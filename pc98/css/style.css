@@ -193,7 +193,7 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
 #sheet label[hidden] { display: none; }
 #sheet details { margin: 10px 0; } #sheet summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 dialog.ask { max-width: min(360px, 88vw); padding: 16px; border-radius: 12px; border: 1px solid var(--accent); background: #15181c; color: inherit; font-size: 15px; }
-dialog.ask::backdrop { background: #000a; } dialog.ask p { margin: 0 0 14px; } dialog.ask .buttons { display: flex; gap: 8px; margin: 0; } dialog.ask button { flex: 1; padding: 10px; }
+dialog.ask::backdrop { background: #000a; } dialog.ask p { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; } dialog.ask .buttons { display: flex; gap: 8px; margin: 0; } dialog.ask button { flex: 1; padding: 10px; }
 #wake { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; background: #000b; touch-action: none; user-select: none; -webkit-user-select: none; }
 #wake[hidden] { display: none; } #wake p { margin: 0; } #wake b { font-size: 22px; padding: 16px 28px; border-radius: 12px; background: var(--accent); color: #15181c; } #wake button { padding: 10px 16px; font-size: 14px; }
 /* Cheats: the bar stays with the picture while a place is looked for */
@@ -217,3 +217,6 @@ dialog.ask .hint { color: var(--dim); font-size: 13px; }
   body:is([data-view=big], [data-view=picture]) #keyboard.split { --ek-main: #41485499; --ek-other: #2b2f3799; }
   body:is([data-view=big], [data-view=picture]) #keyboard.split button { text-shadow: 0 0 3px #000, 0 0 3px #000; } body:is([data-view=big], [data-view=picture]) #keyboard.split [aria-pressed=true] { text-shadow: none; }
 }
+/* Disks to delete are chosen: the sum stays in sight */
+#pick-disks { margin-bottom: 10px; } #sheet .item.pick { justify-content: flex-start; } .item.pick input { flex: none; } .item.pick span { min-width: 0; overflow-wrap: anywhere; } .item.pick:has(:disabled) { opacity: .55; }
+#pick-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--panel); border-top: 1px solid var(--accent); } #pick-bar[hidden] { display: none; } #pick-bar p { margin: 0 0 8px; } #pick-bar .buttons { margin: 0; } #pick-delete:disabled { opacity: .5; }
