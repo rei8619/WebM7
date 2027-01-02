@@ -1,0 +1,44 @@
+// node test/colours.test.mjs <np2|np2kai|np21kai> <disk of colours.asm>: a game for 8 colours on a machine left in the mode of 16
+import fs from 'node:fs';
+import assert from 'node:assert';
+import { Machine } from '../js/machine.js';
+const [, , core = 'np2', image] = process.argv;
+const root = new URL('..', import.meta.url);
+const factory = (await import(new URL(`wasm/${core}.js`, root))).default;
+const files = { 'font.bmp': new Uint8Array(fs.readFileSync(new URL('wasm/font.bmp', root))) };
+const disk = new Uint8Array(fs.readFileSync(image));
+async function start(want) {
+    const m = await Machine.create(factory, { files, config: { clk_mult: 4, ExMemory: 1 } });
+    m.setColours(want);
+    m.addDisk('t', 't.xdf', disk); m.setFdd(0, 't');
+    const run = (n) => { for (let i = 0; i < n; i++) m.frame(true); };
+    const press = (key, n = 30) => { m.key(key, true); run(3); m.key(key, false); run(n); };
+    let last;
+    // dots 0 to 7 of a line: colours 7 to 0
+    const colours = () => { const p = m.picture(); if (p) last = p.data.slice(0); return Array.from({ length: 8 }, (_, c) => [...last.subarray((200 * 640 + 7 - c) * 4, (200 * 640 + 7 - c) * 4 + 3)].map((v) => Math.round(v / 17) * 17).join()); };      // the picture has 5 or 6 bits
+    run(500);
+    return { m, run, press, colours };
+}
+const K1 = 0x01, K2 = 0x02, K3 = 0x03;
+const EIGHT = ['0,0,0', '0,0,255', '255,0,0', '0,255,255', '0,255,0', '255,0,255', '255,255,0', '255,255,255'];
+const SIXTEEN = EIGHT.map((_, n) => [15 - n, n, 5].map((v) => v * 17).join());
+
+const a = await start(0);
+a.press(K1); assert.deepEqual(a.colours(), EIGHT, 'the 8 colours are found out');
+a.press(K2); assert.deepEqual(a.colours(), SIXTEEN, 'a palette of 16 brings the 16 back');
+a.press(K1); assert.deepEqual(a.colours().slice(0, 7), SIXTEEN.slice(0, 7), 'a game of 16 colours stays one');
+const st = a.m.save();
+a.m.load(st); a.run(30); assert.deepEqual(a.colours().slice(0, 7), SIXTEEN.slice(0, 7), 'a state has its colours');
+
+const b = await start(0);
+b.press(K3); assert.deepEqual(b.colours(), SIXTEEN, 'a game that sets both is left alone');
+b.press(K2); assert.deepEqual(b.colours(), SIXTEEN);
+
+const c = await start(2);
+c.press(K1); assert.equal(c.colours()[7], [6, 3, 4].map((v) => v * 17).join(), 'as the program says: the fault of the old game');
+c.m.setColours(1); c.run(2); c.press(K1); assert.deepEqual(c.colours(), EIGHT, 'always 8');
+// a state from before, with the fault in it
+c.m.setColours(2); c.m.reset(); c.run(500); c.press(K1);
+const old = c.m.save();
+c.m.setColours(0); c.m.load(old); c.press(K1); assert.deepEqual(c.colours(), EIGHT, 'the next palette puts an old state right');
+console.log(core, 'ok');

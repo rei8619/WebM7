@@ -374,6 +374,11 @@ API void w98_reset(void) {
 
 /* The text of the screen: 80 x 25 words, characters in the machine's codes. */
 API const UINT8 *w98_text(void) { return mem + 0xa0000; }
+/* 0: find out, 1: always 8 colours, 2: as the program says (native/include/w98pal.h) */
+void w98pal_frame(void);
+void w98pal_reset(void);
+void w98pal_want(int want);
+API void w98_colours(int want) { w98pal_want(want); }
 /* Games of 200 lines leave every other line of the screen empty. light: how bright those are, 0 to 255 (255 = as the line above). */
 API void w98_lines(int light) {
 	np2cfg.skipline = light > 0;
@@ -400,6 +405,7 @@ API double w98_frame_seconds(void) {
 API void w98_frame(int draw) {
 	s_midicount = 0;
 	pccore_exec((BOOL)draw);
+	w98pal_frame();
 	s_pcmcount = sound_take(s_pcm);
 	s_msec += w98_frame_seconds() * 1000;
 	fddmtr_callback(w98_tick());
@@ -502,6 +508,7 @@ API int w98_state_load(void) {
 	memset(keystat.ref, NKEYREF_NC, sizeof(keystat.ref));
 	keystat.ref[0x71] = keyctrl.capsref;
 	keystat.ref[0x72] = keyctrl.kanaref;
+	w98pal_reset();
 	w98_volumes();
 	scrndraw_redraw();
 	return r;

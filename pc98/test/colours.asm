@@ -1,0 +1,76 @@
+; A boot disk for the tests: a game for 8 colours on a machine that was left in the mode of 16.
+; Key 1: sets a palette for 8 colours again. Key 2: one of 16. Key 3: for 8 and 16, one after the other.
+	bits 16
+	org 0
+	mov ax, cs
+	mov ds, ax
+	mov ss, ax
+	mov sp, 0x1f00
+	mov ah, 0x40		; graphics on
+	int 0x18
+	mov ah, 0x42
+	mov ch, 0xc0		; 640x400
+	int 0x18
+	mov ax, 0xa800		; colours 0 to 7, 8 dots each
+	mov bx, 0xaaaa
+	call plane
+	mov ax, 0xb000
+	mov bx, 0xcccc
+	call plane
+	mov ax, 0xb800
+	mov bx, 0xf0f0
+	call plane
+	mov al, 1
+	out 0x6a, al		; as the BIOS leaves it
+main:
+	mov ah, 0
+	int 0x18
+	cmp al, '1'
+	je eight
+	cmp al, '2'
+	je sixteen
+	cmp al, '3'
+	jne main
+	mov al, 1
+	out 0x6a, al
+	call set8
+	call set16
+	jmp main
+eight:
+	call set8
+	jmp main
+sixteen:
+	call set16
+	jmp main
+set8:				; 3 is light blue and 5 purple, the others as usual
+	mov al, 0x57
+	out 0xa8, al
+	mov al, 0x13
+	out 0xaa, al
+	mov al, 0x26
+	out 0xac, al
+	mov al, 0x04
+	out 0xae, al
+	ret
+set16:				; green = number, red = 15 - number, blue = 5
+	xor cl, cl
+.next:
+	mov al, cl
+	out 0xa8, al
+	out 0xaa, al
+	xor al, 15
+	out 0xac, al
+	mov al, 5
+	out 0xae, al
+	inc cl
+	cmp cl, 16
+	jne .next
+	ret
+plane:				; ax = where, bx = the dots of a byte, one dot for each bit
+	mov es, ax
+	xor di, di
+	mov cx, 0x4000
+	mov ax, bx
+	rep stosw
+	ret
+	times 1024*1232-($-$$) db 0

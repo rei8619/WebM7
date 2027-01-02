@@ -34,7 +34,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 44;
+const VERSION = 45;
 
 // ---- messages
 
@@ -148,7 +148,7 @@ let fileStamp = 0;
 /** A machine with this configuration: the one that is there, or a new one. */
 async function machineFor(config) {
     const id = JSON.stringify([config, fileStamp]);
-    if (machine && machine.id === id) return machine;
+    if (machine && machine.id === id) { machine.setColours(options.colours || 0); return machine; }
     if (rewind) rewind.clear();          // a phone has little memory: not two machines and the past of one
     const files = await romFiles();
     const { core, noBios, ...values } = config;
@@ -163,6 +163,7 @@ async function machineFor(config) {
     m.setMix(mixNow());
     m.setClean(options.cleanPcm);
     m.setLines(settings.lines);
+    m.setColours(options.colours || 0);
     machine = m;
     keys.machine = m;
     played = undefined;
@@ -1845,6 +1846,7 @@ function fillSettings() {
     $('quickload').checked = !!options.quickload;
     $('opening').value = String(options.opening ?? 'auto');
     $('real-bios').checked = options.realBios !== false;
+    $('colours').value = options.colours || 0;
     store.get('files', 'bios.rom').then((f) => { $('real-bios-row').hidden = $('real-bios-hint').hidden = !f; });
     $('sound-rom').checked = options.soundRom !== false;
     $('sound-rom').disabled = !options.board;
@@ -1920,6 +1922,7 @@ $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
 $('real-bios').onchange = () => again({ realBios: $('real-bios').checked });
 $('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });
+$('colours').onchange = () => { setOptions({ colours: +$('colours').value || undefined }); if (machine) machine.setColours(options.colours || 0); };
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
 $('setup-clear').onclick = () => again({ dip: undefined, msw: undefined });
 $('game-reset').onclick = () => {
