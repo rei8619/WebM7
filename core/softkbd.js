@@ -185,13 +185,13 @@ export function easyMachine(av) {
     const fn = Array.from({ length: 10 }, (_, i) => [`F${i + 1}`, `PF${i + 1}`]);
     const colour = (w) => (av ? easyKey('_COLOR_', '色：標準', w) : easyGap(w));
     const bars = (w) => [easyKey('NonConvert', 'スペース1', w, '無変換'), easyKey('Convert', 'スペース2', w, '変換')];
-    const mods = (shift, w, graph) => [easyKey('ShiftLeft', 'SHIFT', shift), ...easySame(w, [['ControlLeft', 'CTRL'], ['CapsLock', 'CAP'], ['AltRight', 'かな']]), easyKey('AltLeft', 'GRPH', graph)];
+    const mods = (shift, ctrl, w, graph) => [easyKey('ShiftLeft', 'SHIFT', shift), easyKey('ControlLeft', 'CTRL', ctrl), ...easySame(w, [['CapsLock', 'CAP'], ['AltRight', 'かな']]), easyKey('AltLeft', 'GRPH', graph)];
     return {
         yen: 'Backslash', bracket: 'IntlBackslash', fn, space: av ? 'スペース3' : 'スペース',
         mods: {
-            tall: av ? [...mods(1.3, 0.9, 1), ...bars(1.5), easyKey('Backspace', 'BS', 2)]
-                : [...mods(1.6, 1.2, 1.3), easyKey('Tab', 'TAB', 1.3), easyKey('Backspace', 'BS', 2.2)],
-            left: [mods(1, 1, 1), av ? [easyKey('Escape', 'ESC', 0.9), ...bars(1.35), easyKey('Space', 'スペース3', 1.4)] : [easyKey('Escape', 'ESC', 1.5), easyKey('Space', 'スペース', 3.5)]],
+            tall: av ? [...mods(1.3, 1.15, 0.95, 1.2), ...bars(1.6), easyKey('Backspace', 'BS', 1.25)]
+                : [...mods(1.6, 1.2, 1.2, 1.3), easyKey('Tab', 'TAB', 1.3), easyKey('Backspace', 'BS', 2.2)],
+            left: [mods(1.15, 1, 0.85, 1.15), av ? [easyKey('Escape', 'ESC', 0.9), ...bars(1.35), easyKey('Space', 'スペース3', 1.4)] : [easyKey('Escape', 'ESC', 1.5), easyKey('Space', 'スペース', 3.5)]],
         },
         edit: {
             tall: [easySame(2, fn.slice(0, 5)), easySame(2, fn.slice(5)), [easyKey(BREAK_CODE, 'BREAK', 2), ...easySame(2, EDIT_KEYS.slice(0, 4))],

@@ -148,14 +148,14 @@ const LOCKS = { CapsLock: 1, KanaMode: 2 };
 
 const FN = Array.from({ length: 10 }, (_, i) => [`F${i + 1}`, `f･${i + 1}`]);
 const VF = Array.from({ length: 5 }, (_, i) => [`F${i + 11}`, `vf･${i + 1}`]);
-const mods = (shift, w) => [easyKey('ShiftLeft', 'SHIFT', shift), ...easySame(w, [['ControlLeft', 'CTRL'], ['CapsLock', 'CAPS'], ['KanaMode', 'カナ'], ['AltLeft', 'GRPH']])];
+const mods = (shift, w, kana, graph) => [easyKey('ShiftLeft', 'SHIFT', shift), ...easySame(w, [['ControlLeft', 'CTRL'], ['CapsLock', 'CAPS']]), easyKey('KanaMode', 'カナ', kana), easyKey('AltLeft', 'GRPH', graph)];
 const FER = [['NonConvert', 'NFER'], ['Convert', 'XFER']];
 const EDIT = [['Insert', 'INS'], ['Delete', 'DEL'], ['PageUp', 'ROLL UP'], ['PageDown', 'ROLL DN'], ['Home', 'HOME'], ['End', 'HELP'], ['Pause', 'STOP'], ['PrintScreen', 'COPY']];
 export const EASY = {
     yen: 'IntlYen', bracket: 'Backslash', fn: FN,
     mods: {
-        tall: [...mods(1.4, 1), ...easySame(1.2, FER), easyKey('Backspace', 'BS', 2.2)],
-        left: [mods(1, 1), [easyKey('Escape', 'ESC'), ...easySame(1, FER), easyKey('Space', 'スペース', 2)]],
+        tall: [...mods(1.4, 1.2, 1, 1.25), ...easySame(1.25, FER), easyKey('Backspace', 'BS', 1.45)],
+        left: [mods(1.1, 1, 0.85, 1.05), [easyKey('Escape', 'ESC'), ...easySame(1, FER), easyKey('Space', 'スペース', 2)]],
     },
     edit: {
         tall: [easySame(2, FN.slice(0, 5)), easySame(2, FN.slice(5)), easySame(2, VF), easySame(2, EDIT.slice(0, 5)), easySame(2, [...EDIT.slice(5), ['Tab', 'TAB'], ['NumpadEnter', 'RET']])],
