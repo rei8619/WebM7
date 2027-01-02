@@ -23,7 +23,7 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const settings = {
     machine: MACHINE_DEFAULTS, games: {},
     midi: 'off', midiOptions: {}, quality: {}, volume: 100, midiVolume: 100, mouse: 100, speed: 1, fast: 4, smooth: false, lines: 255, pad: matchMedia('(pointer: coarse)').matches, mousing: false, controls: {}, cheats: {},
-    rapid: true, view: 'side', kbdFull: false, kbdPage: 'abc', touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] },
+    rapid: true, view: 'side', kbdFull: false, kbdPage: 'abc', touch: TOUCH_DEFAULTS, controller: CONTROLLER_DEFAULTS, drives: { fdd: [null, null], hdd: [null, null], cd: [null] }, cds: {},      // cds: the CD that goes with a hard disk, '' for none
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 // Settings from before the fifth small button: everything else stays as it was.
@@ -47,14 +47,16 @@ function failed(what, e, room = '') {
 }
 /** A question on the page itself. confirm() stops the sound of some phones, and nothing starts it again. */
 let asking = false;
-function ask(text) {
+/** `yes`: one button for each; the answer is which, from 1, or 0 for `no`. */
+function ask(text, yes = ['はい'], no = 'やめる') {
     return new Promise((done) => {
         const box = el('dialog', '', { className: 'ask' }), b = el('div', '', { className: 'buttons' });
         asking = true;
         const end = (yes) => { asking = false; box.close(); box.remove(); if (yes) sound.start().catch(() => {}); done(yes); };
-        b.append(el('button', 'やめる', { type: 'button', onclick: () => end(false) }), el('button', 'はい', { type: 'button', className: 'on', onclick: () => end(true) }));
+        if (yes.length > 1) b.style.flexDirection = 'column';
+        b.append(el('button', no, { type: 'button', onclick: () => end(0) }), ...yes.map((t, i) => el('button', t, { type: 'button', className: 'on', onclick: () => end(i + 1) })));
         box.append(el('p', text), b);
-        box.oncancel = (e) => { e.preventDefault(); end(false); };
+        box.oncancel = (e) => { e.preventDefault(); end(0); };
         document.body.append(box);
         box.showModal();
     });
@@ -173,7 +175,7 @@ async function loadDisk(m, id, pages, size) {
     if (info.kind === 'cd') {
         let at = 0;
         const parts = await Promise.all(info.parts.map(async (p) => {
-            const blob = image.slice(at, at += p.size), reader = p.size >= BIG ? readerOf(blob) : null;
+            const blob = image.slice(at, at += p.size), reader = p.size >= BIG ? await readerOf(blob) : null;
             return reader ? { name: p.name, reader } : { name: p.name, bytes: new Uint8Array(await blob.arrayBuffer()) };
         }));
         return m.disks.get(id) || m.addCd(id, info.name, parts);
@@ -193,6 +195,7 @@ async function firstDisk() {
     return { name: d.name, sum: image ? bootSum(new Uint8Array(await image.slice(0, 4096).arrayBuffer()), /\.(d88|88d|d98|98d)$/i.test(d.file)) : 0 };
 }
 async function knownOpening() { const d = await firstDisk(); return d ? openingFor(d.name, d.sum) : 0; }
+let cdLess = false;             // started from a hard disk without a CD
 /** Switch on with what is in the drives. */
 async function boot(help = false) {
     await findGame();
@@ -214,6 +217,7 @@ async function boot(help = false) {
     sound.machineReset();
     applyMix();
     m.reset(openingOf(options, opening));
+    cdLess = !m.slots.cd[0] && !m.slots.fdd[0] && !!m.slots.hdd[0];
     played = game;
     playedBefore = stateGame(game);
     await gameCheats(false);
@@ -324,12 +328,28 @@ async function showTrouble(text, offers) {
     $('trouble').replaceChildren(p, b);
     $('trouble').hidden = false;
 }
+/** A game on a hard disk may need its CD as well: the one it had last time, or the one that the user picks. */
+async function cdFor(id) {
+    const { drives } = settings, cds = (await store.all('disks')).filter(([, d]) => d.kind === 'cd').sort(([, a], [, b]) => (b.added || 0) - (a.added || 0)).slice(0, 6);
+    if (drives.cd[0] || !cds.length) return;
+    const before = settings.cds[id];
+    let cd = cds.some(([i]) => i === before) ? before : null;
+    if (!cd && before !== '') {
+        const n = await ask('CDが入っていません。CDも使うゲームなら、そのCDを選んでください。', cds.map(([, d]) => `「${d.name.replace(/\.\w+$/, '')}」を入れて起動`), 'CDなしで起動');
+        cd = n ? cds[n - 1][0] : '';
+    }
+    settings.cds = { ...settings.cds, [id]: cd || '' };
+    if (!cd) return;
+    drives.cd = [cd];
+    await findGame();
+    if (!isIa32(options.cpu)) { setOptions(PRESETS.find(([p]) => p === 'bx')[2]); fillSettings(); toast('CDのゲームなので、本体を「PC-9821・486（66MHz）」にしました', 5000); }
+}
 /** Start this disk: the first of a game in drive 1, and the next one in drive 2. */
 async function startDisk(kind, id) {
     sound.start().catch(() => {});
     if (running && !trouble && !await ask('今のゲームを終わって、このディスクで起動しますか？')) return;
     const { drives } = settings;
-    if (kind === 'hdd') { drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]]; drives.fdd = [null, null]; } else {
+    if (kind === 'hdd') { drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]]; drives.fdd = [null, null]; await cdFor(id); } else {
         const all = (await store.all('disks')).filter(([, d]) => d.kind === 'fdd').sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
         const plain = plainTitle(all.find(([i]) => i === id)[1].name), set = plain ? all.filter(([, d]) => plainTitle(d.name) === plain).map(([i]) => i) : [];
         drives.fdd = [id, set[set.indexOf(id) + 1] || (set.includes(drives.fdd[1]) && drives.fdd[1] !== id ? drives.fdd[1] : null)];
@@ -735,6 +755,7 @@ async function insert(kind, drive, id) {
     settings.drives[kind][drive] = id;
     // one image, one drive
     if (id) settings.drives[kind].forEach((v, i) => { if (v === id && i !== drive) settings.drives[kind][i] = null; });
+    if (kind === 'cd' && id && settings.drives.hdd[0]) settings.cds = { ...settings.cds, [settings.drives.hdd[0]]: id };
     saveSettings();
     const live = machine && running;
     if (live && id && !(await canTake(kind, id))) {
@@ -751,7 +772,13 @@ async function insert(kind, drive, id) {
     }
     await keepDisks();          // what was written last to a disk that goes out now
     if (id) await loadDisk(machine, id);
-    if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh(); return; }
+    if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh();
+        if (id && cdLess) {
+            cdLess = false;
+            if (await ask('CDを入れました。起動する時にCDが要るゲームは、起動し直すと動きます。', ['起動し直す'], 'このまま続ける')) { await boot(); closeSheet(); }
+        }
+        return;
+    }
     for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
     if (id) machine.setFdd(drive, id);
     if (id && drive === 0 && trouble === 'disk') { await boot(); closeSheet(); return; }     // it waits for a disk to start from
@@ -776,6 +803,7 @@ async function eject(drives) {
         }
         machine.ejectHdd(hdds);
     }
+    if (full.some(([, kind]) => kind === 'cd') && settings.drives.hdd[0]) { const { [settings.drives.hdd[0]]: gone, ...others } = settings.cds; settings.cds = others; }
     for (const [, kind, i] of full) settings.drives[kind][i] = null;
     saveSettings();
     if (!mainDisk(settings.drives)) $('again').hidden = true;

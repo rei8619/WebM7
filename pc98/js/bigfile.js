@@ -4,17 +4,20 @@
 export const BIG = 32 << 20;
 const CHUNK = 256 << 10, KEEP = 96, AHEAD = 4;
 
-/** A piece of a blob, now. Only a request can wait for it on the main thread, and only as text. */
+/**
+ * A piece of a blob, now. Only a request can wait for it on the main thread, and only as text.
+ * A zero goes before it: a text that begins with a byte order mark is read in another way.
+ */
 function readNow(blob) {
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([new Uint8Array(1), blob]));
     try {
         const r = new XMLHttpRequest();
         r.open('GET', url, false);
         r.overrideMimeType('text/plain; charset=x-user-defined');
         r.send();
-        const text = r.responseText, out = new Uint8Array(text.length);
+        const text = r.responseText, out = new Uint8Array(text.length - 1);
         if (out.length !== blob.size) throw new Error('blob');
-        for (let i = 0; i < out.length; i++) out[i] = text.charCodeAt(i);
+        for (let i = 0; i < out.length; i++) out[i] = text.charCodeAt(i + 1);
         return out;
     } finally { URL.revokeObjectURL(url); }
 }
@@ -60,10 +63,15 @@ export class BlobReader {
         return all;
     }
 }
-/** A reader, or null where the browser cannot do it. */
-export function readerOf(blob) {
-    const r = new BlobReader(blob);
-    try { r._chunk(0); return r; } catch (e) { console.warn('blob reader', e); return null; }
+/** A reader, or null where the browser cannot do it: each byte value must come back as it is. */
+export async function readerOf(blob) {
+    try {
+        const all = new Uint8Array(65536).map((_, i) => (i & 1 ? i >> 8 : i)), got = readNow(new Blob([all]));
+        if (!all.every((v, i) => v === got[i])) throw new Error('bytes');
+        const r = new BlobReader(blob), head = new Uint8Array(await r._blob(0).arrayBuffer()), first = r._chunk(0);
+        if (!head.every((v, i) => v === first[i])) throw new Error('blob');
+        return r;
+    } catch (e) { console.warn('blob reader', e); return null; }
 }
 
 const K = new Uint32Array(64), H0 = new Uint32Array(8);
