@@ -61,9 +61,10 @@
              .screen-rotor はキャンバスとスキャンラインをまとめて回す -->
         <!-- 画面の上のボタン: セーブと巻き戻し -->
         <div class="quick-row">
-            <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す">&#128190; セーブ</button>
-            <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります">&#9194; 巻き戻し</button>
-            <button type="button" class="quick-btn" id="padSetBtn" title="ディスクの動作音のオン・オフと、コントローラーと画面のゲームパッドの割り当て">&#127918; 設定</button>
+            <button type="button" class="quick-btn" id="stateBtn" title="今の状態を保存 / 保存した状態に戻す"><span class="quick-icon">&#128190; </span>セーブ</button>
+            <button type="button" class="quick-btn" id="rewindBtn" title="押している間、ゲームを巻き戻します（最長で約 60 秒）。短く押すと約 2 秒戻ります"><span class="quick-icon">&#9194; </span>巻き戻し</button>
+            <button type="button" class="quick-btn" id="diskBtn" title="ディスクとテープの出し入れと、使わないものの削除">ディスク</button>
+            <button type="button" class="quick-btn" id="padSetBtn" title="ディスクの動作音のオン・オフと、コントローラーと画面のゲームパッドの割り当て"><span class="quick-icon">&#127918; </span>設定</button>
             <button type="button" class="quick-btn" id="cheatBtn" title="無敵や、経験値・お金のn倍など">チート</button>
             <button type="button" class="quick-btn" id="romajiBtn" aria-pressed="false" title="ローマ字で打つとカナが入る（例: ka → カ）。かなキーも一緒にオンになります">ローマ字</button>
             <button type="button" class="quick-btn land-only" id="viewBtn" title="横画面の配置を切り替える">配置</button>
@@ -1335,10 +1336,40 @@
         <button class="modal-close" id="stateClose" aria-label="閉じる">&times;</button>
         <h1 id="stateTitle">ステートセーブ</h1>
         <label class="state-game">ゲーム <select id="stateGame"></select></label>
-        <button type="button" id="backupBtn" class="backup-open">バックアップ・復元</button>
+        <label class="state-game">ロードする時の設定 <select id="stateOwn"><option value="now">今の設定</option><option value="own">セーブした時の設定</option></select></label>
+        <div class="state-tools">
+            <button type="button" id="stateReloadOwn" hidden>セーブした時の設定でロードし直す</button>
+            <button type="button" id="stateUndo" hidden></button>
+            <button type="button" id="backupBtn">バックアップ・復元</button>
+        </div>
         <p id="stateMsg" role="status"></p>
         <div id="stateList"></div>
         <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。「バックアップ・復元」でファイルに残しておけます。</p>
+        <p class="md-fine">「今の設定」でロードすると、ROM、FM 音源カード、漢字 ROM カード、マウスを今のものに替えて、続きを動かします。音が消えたり止まったりした時は「セーブした時の設定でロードし直す」を押してください。「セーブした時の設定」は、起動モード、動作速度、ディスクの読み込みの速さも、セーブした時のものに戻します。機種は、どちらでもセーブした時のものになります。</p>
+    </div>
+</div>
+
+<!-- Disk Modal -->
+<div class="modal-overlay" id="diskModal" role="dialog" aria-modal="true" aria-labelledby="diskTitle">
+    <div class="modal-content">
+        <button class="modal-close" id="diskClose" aria-label="閉じる">&times;</button>
+        <h1 id="diskTitle">ディスク</h1>
+        <div id="diskDrives"></div>
+        <div class="state-tools">
+            <button type="button" id="diskEjectAll" hidden>⏏ まとめてイジェクト</button>
+            <button type="button" id="diskBoot"></button>
+        </div>
+        <p id="diskMsg" role="status"></p>
+        <h2>使ったものと Library</h2>
+        <p class="md-fine" id="diskUsage"></p>
+        <div class="state-tools">
+            <button type="button" id="diskPick">使わないものを選んで削除</button>
+            <span id="diskPickSum" hidden></span>
+            <button type="button" id="diskPickDelete" hidden>削除</button>
+            <button type="button" id="diskPickCancel" hidden>やめる</button>
+        </div>
+        <div id="diskList"></div>
+        <p class="md-fine">入れ替えは、遊んでいる途中でもそのまま効きます。選んだだけでは起動しません。Library に入れたものには、数の上限はありません。</p>
     </div>
 </div>
 
@@ -1755,7 +1786,7 @@ machineTypeSelect.addEventListener('change', () => {
     saveSetting('machineType', machineTypeSelect.value);
 });
 
-// Lock control groups during VM run (model, startupSystem, fmCard locked; joystick stays live)
+// Lock control groups during VM run (model, startupSystem locked; joystick stays live)
 const _lockedRadioState = {};
 function setControlsLocked(locked) {
     // model is a <select>
@@ -1772,9 +1803,6 @@ function setControlsLocked(locked) {
             _lockedRadioState[name] = checked ? checked.value : null;
         }
     });
-    // FM card checkbox: locked during run
-    const fmCheck = document.getElementById('fmCardCheck');
-    fmCheck.disabled = locked;
     document.getElementById('kanjiCardCheck').disabled = locked;
 }
 // Block startupSystem radio changes during run by reverting to saved state
@@ -2625,7 +2653,7 @@ async function recentFindSame(list, { fileName, size, handle, libId }) {
 //   fromHistory: 履歴から開いたとき true。ハンドルと中身は触らない。
 //   id:          履歴から開いたときの行の id（突き合わせを省いてその行を更新する）。
 async function recentRecord({ slotKind, fileName, size, slot, handle = null, data = null,
-                              libId = null, fromHistory = false, id = null }) {
+                              libId = null, fromHistory = false, id = null, written = false }) {
     try {
         const hit = (id != null)
             ? await recentGet(id)
@@ -2642,7 +2670,7 @@ async function recentRecord({ slotKind, fileName, size, slot, handle = null, dat
         let newData;   // undefined = 触らない
         if (!fromHistory) {
             if (handle) item.source.handle = handle;
-            if (data && data.byteLength <= RECENT_MAX_DATA_BYTES) newData = data;
+            if (data && data.byteLength <= RECENT_MAX_DATA_BYTES) { newData = data; item.written = written; }
         }
         await recentPut(item, newData);
         // ブラウザが空き容量のために消すことを減らす
@@ -2651,6 +2679,11 @@ async function recentRecord({ slotKind, fileName, size, slot, handle = null, dat
         await recentRefreshCounts();
         return item.id;
     } catch (e) { console.warn('recentRecord failed:', e); }
+}
+
+// 取り出したものが、次に開いたときにまた入らないようにする。
+async function recentForgetSlot(slot) {
+    for (const it of await recentGetAll()) if (it.lastSlot === slot) await recentPut({ ...it, lastSlot: '' });
 }
 
 // 種別ごとの件数のキャッシュ。「ファイルを選択」のクリック時に、ダイアログを
@@ -2672,6 +2705,7 @@ async function recentRefreshCounts() {
                 });
             }
             _recentCountsKnown = true;
+            diskPanelChanged();
         } catch (e) { console.warn('recentRefreshCounts failed:', e); }
     })();
     return _recentCountsPromise;
@@ -3607,6 +3641,7 @@ function markLoaded(el) {
 // size) of the disk currently in a drive.
 // Read-only: pulls from the FDC's parsed disk structure, never mutates it.
 function updateDiskInfo(driveNum) {
+    diskPanelChanged();
     const el = driveNum === 0 ? diskGeomEl0 : diskGeomEl1;
     if (!el) return;
     let g = null;
@@ -3715,7 +3750,9 @@ async function keepDiskWrites(driveNum) {
     const data = fm7.saveDiskImage(driveNum);
     if (!data) return;
     const item = await recentGet(id);
-    if (!item || await recentPut(item, data) === undefined) return;
+    if (!item) return;
+    item.written = true;
+    if (await recentPut(item, data) === undefined) return;
     _diskKeptRevision[driveNum] = rev;
 }
 function diskWritesKept(driveNum) {
@@ -3910,6 +3947,7 @@ async function mountSeveralDisks(files) {
 // Drive 0 / 1 の「ファイルを選択」: 履歴があればポップオーバーを出し、無ければ
 // ダイアログ（対応ブラウザは showOpenFilePicker、それ以外は通常の
 // ダイアログ）を開く。
+const pickNewFile = {};         // ドライブ・テープごとの「ほかのファイルを選ぶ」
 function setupDiskInput(fileInput, statusEl, driveNum) {
     const slot = `drive${driveNum}`;
     const anchorEl = fileInput.closest('.sp-row') || fileInput;
@@ -3917,6 +3955,7 @@ function setupDiskInput(fileInput, statusEl, driveNum) {
         if (HAS_FS_API) pickDiskViaFsApi(driveNum);
         else recentBypassNativeClick(fileInput);
     };
+    pickNewFile[slot] = pickNew;
     fileInput.addEventListener('click', async (e) => {
         if (recentIsBypassed(fileInput)) return;       // 通常のダイアログをそのまま開く
         if (!HAS_FS_API && _recentCountsKnown && recentCount('disk') === 0) return;
@@ -3999,12 +4038,15 @@ function recentFormatDate(iso) {
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 // いま入っているドライブ。前に入れたドライブは紛らわしいので出さない
-function recentInDrives(it) {
+function recentDrives(it) {
     const libId = (it.source || {}).libId;
-    const inside = [0, 1].filter((d) => fm7.fdc.disks[d] || _diskName[d] ? (
+    return [0, 1].filter((d) => fm7.fdc.disks[d] || _diskName[d] ? (
         libId != null ? _libBindCache['drive' + d] === libId
             : _diskRecentId[d] != null ? _diskRecentId[d] === it.id
                 : _libBindCache['drive' + d] == null && _diskName[d] === it.fileName) : false);
+}
+function recentInDrives(it) {
+    const inside = recentDrives(it);
     return inside.length ? `<span class="recent-in">Drive ${inside.join(' と ')} に入っています</span>` : '';
 }
 // 取得方法の印: Library / PC のファイル（ハンドル）/ 中身の控え / 名前のみ
@@ -4464,6 +4506,7 @@ async function pickTapeViaFsApi() {
         if (HAS_FS_API) pickTapeViaFsApi();
         else recentBypassNativeClick(tapeFileEl);
     };
+    pickNewFile.tape = pickNew;
     tapeFileEl.addEventListener('click', async (e) => {
         if (recentIsBypassed(tapeFileEl)) return;      // 通常のダイアログをそのまま開く
         e.preventDefault();
@@ -4591,13 +4634,15 @@ pasteStopBtn.addEventListener('click', () => {
 function libFormatSize(bytes) {
     if (bytes < 1024) return `${bytes}B`;
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+    return `${(bytes / 1024 ** 3).toFixed(1)}GB`;
 }
 
 // Runtime cache of bindings: slot ('drive0'|'drive1'|'tape') → libId | null
 const _libBindCache = { drive0: null, drive1: null, tape: null };
 
 async function renderLibrary() {
+    diskPanelChanged();
     const items = await libList();
     if (!items.length) {
         libListEl.innerHTML = '<div style="color:var(--ui-empty, #666);padding:4px;">(空)</div>';
@@ -5068,7 +5113,9 @@ powerToggle.addEventListener('change', async () => {
     if (powerToggle.checked) {
         // Reload the mounted disks (from the file handle when there is one)
         // so external file updates are picked up on power-on.
+        const loads = stateLoads;
         await reloadAllDisksFromHandles();
+        if (await stateLoadedSince(loads)) return;
         // Check minimum ROM requirements before starting
         updateMachineType();
         const missing = getMissingRequiredRoms();
@@ -5128,6 +5175,12 @@ const stateListEl = document.getElementById('stateList');
 const stateMsgEl  = document.getElementById('stateMsg');
 const resumeBar   = document.getElementById('resumeBar');
 let stateBusy = false;          // 読み込み中。自動保存はこの間を避ける
+let stateLoads = 0;             // 読み込んだ回数
+/** 電源やリセットがディスクを読み直している間に、保存した状態が読み込まれたか。 */
+async function stateLoadedSince(loads) {
+    while (stateBusy) await new Promise((r) => setTimeout(r, 50));
+    return stateLoads !== loads;
+}
 let stateHeldRun = false;       // 一覧を開くために動作を止めた
 
 // ---- ゲームごとの保存 ----
@@ -5254,24 +5307,86 @@ function buildStateEntry() {
             status: (d === 0 ? diskStatusEl0 : diskStatusEl1).textContent,
         })),
         tape: { status: tapeStatusEl.textContent, libId: _libBindCache.tape },
+        settings: {
+            romSlotSource: { ...romSlotSource }, kanjiCard: kanjiCardCheck.checked,
+            startupSystem: document.querySelector('input[name="startupSystem"]:checked').value,
+            speed: speedBeforeFast ?? fm7.speed, diskRead: document.getElementById('fastReadSel').value,
+        },
         state: captureState(fm7),
     };
 }
 
-// ファイルから戻した保存データのディスクを、この端末の履歴と結び付ける。
-// 結び付いていないと、このあとディスクへ書き込まれた内容が控えに残らない。
-async function linkImportedDisks(key, entry) {
+// ロードする時の設定。false: 今の設定、true: セーブした時の設定
+const stateOwnSel = document.getElementById('stateOwn');
+loadSetting('stateOwn').then((on) => { stateOwnSel.value = on === true ? 'own' : 'now'; });
+stateOwnSel.addEventListener('change', () => saveSetting('stateOwn', stateOwnSel.value === 'own'));
+let stateUndo = null;           // { key, entry, text }  ロードや機種の切り替えの前に戻る
+let stateOther = null;          // { key, entry }  今の設定に替えてロードしたもの
+function keepUndo(text) {
+    if (emuState !== 'stopped') stateUndo = { key: stateKey(STATE_QUICK), entry: buildStateEntry(), text };
+}
+const sameSources = (a, b) => Object.keys(ROM_SLOT_MAP).every((slot) => (a[slot] === 'user') === (b[slot] === 'user'));
+
+// セーブした時の ROM の選び方に替える。替えたら true。
+async function useSavedRoms(settings) {
+    const wanted = settings.romSlotSource || {};
+    const same = sameSources(wanted, romSlotSource) && settings.kanjiCard === kanjiCardCheck.checked;
+    if (same) return false;
+    romSlotSource = Object.fromEntries(Object.keys(ROM_SLOT_MAP).filter((slot) => wanted[slot] === 'user').map((slot) => [slot, 'user']));
+    kanjiCardCheck.checked = settings.kanjiCard !== false;
+    saveSetting('kanjiCard', kanjiCardCheck.checked);
+    await applyRomSet({ persist: true });
+    updateRomInfo();
+    return true;
+}
+
+// 読み込んだ状態の音源カードとマウスを、今の設定に替えるか、設定のほうを状態に合わせる。
+// 替えたものの名前を返す。
+function matchSettings(entry, own) {
+    const changed = [];
+    const card = fm7.fmCardEnabled, mouse = fm7.mouseKind, { settings } = entry;
+    if (own) {
+        if (!fm7.isFM77AV && fmCardCheck.checked !== card) { fmCardCheck.checked = card; saveSetting('fmCard', card); }
+        updateMouseModeAvailability();
+        if (mouseModeSelect.value !== mouse) { mouseModeSelect.value = mouse; saveSetting('mouseMode', mouse); }
+        if (settings) {
+            const boot = document.querySelector(`input[name="startupSystem"][value="${settings.startupSystem === 'dos' ? 'dos' : 'basic'}"]`);
+            if (!boot.checked) { boot.checked = true; boot.dispatchEvent(new Event('change')); }
+            if (SPEEDS.includes(settings.speed) && settings.speed !== fm7.speed) selectSpeed(settings.speed);
+            const read = document.getElementById('fastReadSel');
+            if (['0', '1', '2'].includes(settings.diskRead) && settings.diskRead !== read.value) { read.value = settings.diskRead; read.dispatchEvent(new Event('change')); }
+        }
+    } else {
+        if (!fm7.isFM77AV && fmCardCheck.checked !== card) {
+            fm7.setFMCard(fmCardCheck.checked);
+            changed.push(`FM 音源カード${fmCardCheck.checked ? 'あり' : 'なし'}`);
+        }
+        if (mouseModeSelect.value !== mouse) { fm7.connectMouse(mouseModeSelect.value); changed.push('マウス'); }
+    }
+    fmCardHint.style.display = 'none';
+    updateSoundPanel();
+    return changed;
+}
+
+// 保存データのディスクを、この端末の履歴と結び付ける（ファイルから戻したものや、
+// 保存したあとで履歴や Library から消したもの）。結び付いていないと、このあと
+// ディスクへ書き込まれた内容が控えに残らない。結び付けたら true。
+async function linkStateDisks(entry) {
+    let linked = false;
     for (const d of [0, 1]) {
         const info = entry.drives[d];
-        const data = fm7.fdc.disks[d] && info.name ? fm7.saveDiskImage(d) : null;
+        if (!fm7.fdc.disks[d] || !info.name || info.handle) continue;
+        if (info.libId != null && await libGet(info.libId)) continue;
+        if (info.recentId != null && await recentGetData(info.recentId)) continue;
+        const data = fm7.saveDiskImage(d);
         if (!data) continue;
         const size = data.byteLength;
         const same = await recentFindSame(await recentList('disk'), { fileName: info.name, size });
         info.recentId = same && same.dataSize ? same.id
-            : await recentRecord({ slotKind: 'disk', fileName: info.name, size, slot: 'drive' + d, data }) ?? null;
+            : await recentRecord({ slotKind: 'disk', fileName: info.name, size, slot: 'drive' + d, data, written: null }) ?? null;
+        linked = true;
     }
-    delete entry.imported;
-    await statePut(key, entry).catch((err) => console.warn('State link failed:', err));
+    return linked;
 }
 
 async function restoreDriveUi(d, info) {
@@ -5295,11 +5410,16 @@ async function restoreDriveUi(d, info) {
 }
 
 // 保存した状態に戻して動かす。戻せたら true。
-async function loadStateEntry(key) {
+//   own:   セーブした時の設定に戻す。false なら今の設定のまま続きを動かす。
+//   entry: 手元に残してある保存データ（ロードし直す、前に戻る）。
+//   ask:   いまのディスクの変更が失われることを尋ねる。
+let stateNote = '';             // 今の設定に替えてロードしたときの知らせ
+async function loadStateEntry(key, { own = stateOwnSel.value === 'own', entry = null, ask = true } = {}) {
     if (stateBusy) return false;
     stateBusy = true;
     try {
-        const entry = await dbGet(STORE_STATES, key);
+        const stored = !entry;
+        if (stored) entry = await dbGet(STORE_STATES, key);
         if (!entry) return false;
         if (entry.state.version !== STATE_VERSION) {
             alert('この保存データは別の版で作られたため、読み込めません。');
@@ -5307,12 +5427,23 @@ async function loadStateEntry(key) {
         }
         // クイックロードは、同じディスクのままなら尋ねない（押すたびに止まらないように）
         const sameDisks = [0, 1].every((d) => (entry.drives[d].name || '') === (_diskName[d] || ''));
-        if ((_diskModified[0] || _diskModified[1]) && !(slotOf(key) === STATE_QUICK && sameDisks) &&
+        if (ask && (_diskModified[0] || _diskModified[1]) && !(slotOf(key) === STATE_QUICK && sameDisks) &&
             !confirm('いま入っているディスクに、保存していない変更があります。\n読み込むと、この変更は失われます。読み込みますか？')) return false;
 
         const wasRunning = emuState !== 'stopped';
         fm7.stop();
         dbgForget();
+        const undo = stateUndo;
+        // ロードし直すときは、はじめのロードの前に戻れるままにする
+        if (!stateOther || entry !== stateOther.entry) keepUndo('ロードする前に戻る');
+        const before = { romSlotSource: { ...romSlotSource }, kanjiCard: kanjiCardCheck.checked };
+        let romsChanged = false;
+        const giveUp = async () => {
+            stateUndo = undo;
+            if (romsChanged) await useSavedRoms(before);
+            if (emuState === 'running') fm7.start(canvas);
+            return false;
+        };
         if (machineTypeSelect.value !== entry.model) {
             if (wasRunning) setEmuState('stopped');
             machineTypeSelect.value = entry.model;
@@ -5321,24 +5452,29 @@ async function loadStateEntry(key) {
             updateRomInfo();
             saveSetting('machineType', entry.model);
         }
+        if (own && entry.settings) romsChanged = await useSavedRoms(entry.settings);
         const now = romSignature(fm7);
         const other = Object.keys(now).some((k) => now[k] !== entry.roms[k]);
-        if (other && !confirm('保存したときと違う ROM が入っています。\n正しく動かないことがあります。読み込みますか？')) {
-            if (emuState === 'running') fm7.start(canvas);
-            return false;
-        }
+        if (own && other && !confirm('保存したときと違う ROM が入っています。\n正しく動かないことがあります。読み込みますか？')) return giveUp();
         try {
             restoreState(fm7, entry.state);
         } catch (err) {
             console.error('State load failed:', err);
             alert('保存データを読み込めませんでした。');
-            if (emuState === 'running') fm7.start(canvas);
-            return false;
+            return giveUp();
         }
+        const changed = matchSettings(entry, own);
+        if (other && !own) changed.unshift('ROM');
+        if (!own && entry.settings && entry.model === MACHINE_FM7 && entry.settings.kanjiCard !== kanjiCardCheck.checked) changed.push(`漢字 ROM カード${kanjiCardCheck.checked ? 'あり' : 'なし'}`);
+        stateOther = changed.length ? { key, entry } : null;
+        stateNote = changed.length ? `今の設定でロード：${changed.join('、')}` : '';
         // 保存したときに押していたキーは、いまは押されていない
         fm7.keyboard.releaseAllHeld();
         fm7._breakKey = false;
-        if (entry.imported) await linkImportedDisks(key, entry);
+        if (await linkStateDisks(entry) && stored) {
+            delete entry.imported;
+            await statePut(key, entry).catch((err) => console.warn('State link failed:', err));
+        }
         for (const d of [0, 1]) await restoreDriveUi(d, entry.drives[d]);
         const tape = entry.tape;
         const tapeLib = tape.libId != null && await libGet(tape.libId) ? tape.libId : null;
@@ -5354,6 +5490,8 @@ async function loadStateEntry(key) {
         _game = gameOf(key);
         cheatPanel.cheats.loaded();
         setEmuState('running');
+        stateLoads++;
+        if (stateNote) say(stateNote, 5000); else say(null, 1);
         waitForPress();
         return true;
     } finally {
@@ -5394,6 +5532,10 @@ async function renderStateGames(chosen) {
 stateGameSel.addEventListener('change', () => { stateMsgEl.textContent = ''; renderStateList().catch(console.error); });
 
 async function renderStateList() {
+    const undoBtn = document.getElementById('stateUndo');
+    undoBtn.hidden = !stateUndo;
+    undoBtn.textContent = stateUndo ? stateUndo.text : '';
+    document.getElementById('stateReloadOwn').hidden = !stateOther;
     await renderStateGames(stateGameSel.options.length ? stateGameSel.value : currentGame());
     const game = stateGameSel.value;
     const canSave = emuState !== 'stopped' && game === currentGame();
@@ -5456,6 +5598,16 @@ document.getElementById('stateBtn').addEventListener('click', () => { openStateM
 document.getElementById('stateClose').addEventListener('click', closeStateModal);
 stateModal.addEventListener('click', (e) => { if (e.target === stateModal) closeStateModal(); });
 
+for (const [id, get] of [['stateUndo', () => stateUndo], ['stateReloadOwn', () => stateOther]]) {
+    document.getElementById(id).addEventListener('click', async () => {
+        if (!get() || stateBusy) return;
+        const { key, entry } = get();
+        try {
+            if (await loadStateEntry(key, { own: true, entry, ask: false })) { stateHeldRun = false; closeStateModal(); }
+        } catch (err) { console.error('State load failed:', err); stateMsgEl.textContent = '読み込めませんでした。'; }
+    });
+}
+
 stateListEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-act]');
     if (!btn || stateBusy) return;
@@ -5484,6 +5636,146 @@ stateListEl.addEventListener('click', async (e) => {
     }
 });
 
+// ---- ディスクの画面: 出し入れと、使わないものの削除 ----
+const diskModal = document.getElementById('diskModal');
+const diskMsgEl = document.getElementById('diskMsg');
+let diskPicked = null;          // 削除するために選んだもの。null: いつもの一覧
+let diskItems = [];
+const slotText = (slot) => (slot === 'tape' ? 'テープ' : `Drive ${slot.slice(5)}`);
+/** いま入っているもの: [[場所, 名前]]。電源を入れると読まれるものも含む。 */
+function slotsInUse() {
+    const list = [0, 1].filter((d) => fm7.fdc.disks[d] || _diskName[d]).map((d) => ['drive' + d, _diskName[d] || '（名前なし）']);
+    if (fm7.cmt.loaded) list.push(['tape', tapeStatusEl.textContent]);
+    return list;
+}
+async function listDiskItems() {
+    const recents = [...await recentList('disk'), ...await recentList('tape')];
+    const items = [];
+    for (const { id, name, kind, size, created, modified } of await libList()) {
+        const used = recents.filter((it) => (it.source || {}).libId === id);
+        const inside = ['drive0', 'drive1', 'tape'].filter((slot) => _libBindCache[slot] === id);
+        items.push({ key: `lib${id}`, libId: id, name, tape: kind !== 'd77', size: size || 0, inside,
+            at: used.reduce((t, it) => (it.lastUsed > t ? it.lastUsed : t), modified || ''), recents: used.map((it) => it.id),
+            notes: ['Library', modified !== created && '取り込んだ後に変更あり'] });
+    }
+    for (const it of recents) {
+        const src = it.source || {};
+        if (src.libId != null && items.some((i) => i.libId === src.libId)) continue;
+        const tape = it.slotKind === 'tape';
+        const inside = !tape ? recentDrives(it).map((d) => 'drive' + d)
+            : fm7.cmt.loaded && _libBindCache.tape == null && tapeStatusEl.textContent.startsWith(it.fileName) ? ['tape'] : [];
+        items.push({ key: `rec${it.id}`, recent: it, name: it.label || it.fileName, tape, size: it.dataSize || 0, inside, at: it.lastUsed || '', recents: [it.id],
+            notes: [it.written ? '書き込みあり' : !tape && it.dataSize && it.written !== false && '書き込みの有無は不明', !it.dataSize && (src.handle ? '端末のファイル' : '名前だけ')] });
+    }
+    return items.sort((a, b) => b.at.localeCompare(a.at));
+}
+const diskButton = (text, run, label = text) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => Promise.resolve(run()).catch((err) => { console.error('Disk action failed:', err); diskMsgEl.textContent = '操作できませんでした。'; }));
+    return b;
+};
+const diskEl = (tag, className, ...inside) => { const e = document.createElement(tag); e.className = className; e.append(...inside); return e; };
+async function renderDiskPanel() {
+    const items = await listDiskItems();
+    const estimate = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+    diskItems = items;
+    const used = new Map(slotsInUse());
+    document.getElementById('diskDrives').replaceChildren(...['drive0', 'drive1', 'tape'].map((slot) => {
+        const actions = diskEl('div', 'state-actions', diskButton('ファイル', () => pickNewFile[slot](), `${slotText(slot)} に入れるファイルを選ぶ`));
+        if (used.has(slot)) actions.prepend(diskButton('⏏ イジェクト', () => ejectSlots([slot]), `${slotText(slot)} をイジェクト`));
+        return diskEl('div', 'state-row', diskEl('div', 'state-text', diskEl('strong', '', slotText(slot)), diskEl('span', '', used.get(slot) || '空き')), actions);
+    }));
+    document.getElementById('diskEjectAll').hidden = used.size < 2;
+    document.getElementById('diskBoot').textContent = emuState === 'stopped' ? '▶ この内容で電源を入れる' : '▶ この内容で起動し直す';
+    const kept = (tape) => items.filter((i) => i.recent && i.tape === tape).length;
+    document.getElementById('diskUsage').textContent = [
+        estimate && estimate.quota && `このサイト全体の使用量：${libFormatSize(estimate.usage)}（上限の目安 ${libFormatSize(estimate.quota)}）`,
+        `使ったディスク ${kept(false)}個、テープ ${kept(true)}個（それぞれ${RECENT_MAX_ITEMS}個、中身は合わせて${libFormatSize(RECENT_MAX_DATA_BYTES)}まで。超えると古いものから消えます。残したいものは Library へ）`,
+    ].filter(Boolean).join('。');
+    for (const key of diskPicked || []) if (!items.some((i) => i.key === key && !i.inside.length)) diskPicked.delete(key);
+    document.getElementById('diskList').replaceChildren(...items.map((i) => {
+        const note = [i.tape ? 'テープ' : 'ディスク', libFormatSize(i.size), ...i.notes, i.inside.length && `${i.inside.map(slotText).join(' と ')} に入っています`].filter(Boolean).join('・');
+        const text = diskEl('div', 'state-text', diskEl('strong', '', i.name), diskEl('span', '', note));
+        if (diskPicked) {
+            const tick = document.createElement('input');
+            tick.type = 'checkbox'; tick.checked = diskPicked.has(i.key); tick.disabled = i.inside.length > 0;
+            tick.addEventListener('change', () => { if (tick.checked) diskPicked.add(i.key); else diskPicked.delete(i.key); diskPickSum(); });
+            return diskEl('label', 'state-row', tick, text);
+        }
+        return diskEl('div', 'state-row disk-row', text, diskEl('div', 'state-actions',
+            ...(i.tape ? ['tape'] : ['drive0', 'drive1']).map((slot) => diskButton(slotText(slot), () => insertItem(i, slot), `${i.name} を ${slotText(slot)} に入れる`))));
+    }));
+    if (!items.length) document.getElementById('diskList').textContent = 'まだありません。上の「ファイル」から選んでください。';
+    diskPickSum();
+}
+let diskRedraw = 0;
+/** ドライブ、履歴、Library のどれかが変わった。画面を開いていれば書き直す。 */
+function diskPanelChanged() {
+    clearTimeout(diskRedraw);
+    diskRedraw = setTimeout(() => { if (diskModal.classList.contains('open')) renderDiskPanel().catch(console.error); }, 30);
+}
+async function ejectSlots(slots) {
+    const names = new Map(slotsInUse()), done = [];
+    for (const slot of slots) {
+        if (names.has(slot) && await (slot === 'tape' ? ejectTape() : ejectDrive(Number(slot.slice(5))))) done.push(slotText(slot));
+    }
+    diskMsgEl.textContent = done.length ? `${done.join('、')} から取り出しました。` : '';
+}
+async function insertItem(item, slot) {
+    const drive = Number(slot.slice(5));
+    recentSetNotice('');
+    if (item.recent) await openRecentItem(item.recent, slot);
+    else {
+        if (slot !== 'tape' && _libBindCache[slot] == null && !(await confirmReplaceDisk(drive))) return;
+        if (!await (slot === 'tape' ? libInsertTape(item.libId) : libInsertDrive(item.libId, drive))) { diskMsgEl.textContent = `「${item.name}」を読めませんでした。`; return; }
+        await renderLibrary();
+    }
+    const now = (await listDiskItems()).find((i) => i.key === item.key);
+    const inside = now && now.inside.includes(slot);
+    diskMsgEl.textContent = inside ? `${slotText(slot)} に「${item.name}」を入れました。${emuState === 'stopped' ? '電源を入れると始まります。' : ''}`
+        : recentNoticeEl.textContent ? `「${item.name}」を開けませんでした。${slotText(slot)} の「ファイル」から選び直してください。` : '';
+}
+function diskPickSum() {
+    const on = !!diskPicked, chosen = on ? diskItems.filter((i) => diskPicked.has(i.key)) : [];
+    document.getElementById('diskPick').hidden = on || !diskItems.length;
+    for (const id of ['diskPickSum', 'diskPickDelete', 'diskPickCancel']) document.getElementById(id).hidden = !on;
+    document.getElementById('diskPickDelete').disabled = !chosen.length;
+    document.getElementById('diskPickSum').textContent = chosen.length
+        ? `${chosen.length}個を選択中・約${libFormatSize(chosen.reduce((n, i) => n + i.size, 0))}空きます` : '消すものを選んでください';
+}
+async function deletePicked() {
+    const chosen = diskItems.filter((i) => diskPicked.has(i.key));
+    const written = chosen.filter((i) => i.notes.some((n) => n && /変更|書き込み/.test(n))).length;
+    if (!chosen.length || !confirm([`${chosen.length}個をこの端末から削除しますか？（約${libFormatSize(chosen.reduce((n, i) => n + i.size, 0))}）`,
+        ...chosen.slice(0, 6).map((i) => `・${i.name}`), ...(chosen.length > 6 ? [`ほか${chosen.length - 6}個`] : []), '',
+        ...(written ? [`${written}個には、ゲームの中のセーブなどが書き込まれている（かもしれない）ので、一緒に消えます。`] : []),
+        'ステートセーブは、ディスクの中身も持っているので残ります。', '消すと元に戻せません。'].join('\n'))) return;
+    for (const i of chosen) {
+        if (i.libId != null) await libDelete(i.libId);
+        for (const id of i.recents) await recentDelete(id);
+    }
+    diskPicked = null;
+    diskMsgEl.textContent = `${chosen.length}個を削除しました。`;
+    await renderLibrary();
+}
+function closeDiskModal() { diskModal.classList.remove('open'); diskPicked = null; }
+document.getElementById('diskBtn').addEventListener('click', () => {
+    if (stateBusy) return;
+    diskMsgEl.textContent = '';
+    diskModal.classList.add('open');
+    renderDiskPanel().catch(console.error);
+});
+document.getElementById('diskClose').addEventListener('click', closeDiskModal);
+diskModal.addEventListener('click', (e) => { if (e.target === diskModal) closeDiskModal(); });
+document.getElementById('diskEjectAll').addEventListener('click', () => { ejectSlots(['drive0', 'drive1', 'tape']).catch(console.error); });
+document.getElementById('diskBoot').addEventListener('click', () => { closeDiskModal(); (emuState === 'stopped' ? powerToggle : resetBtn).click(); });
+document.getElementById('diskPick').addEventListener('click', () => { diskPicked = new Set(); renderDiskPanel().catch(console.error); });
+document.getElementById('diskPickCancel').addEventListener('click', () => { diskPicked = null; renderDiskPanel().catch(console.error); });
+document.getElementById('diskPickDelete').addEventListener('click', () => {
+    deletePicked().catch((err) => { console.error('Delete failed:', err); diskMsgEl.textContent = '削除できませんでした。'; });
+});
+
 // ---- バックアップと復元（画面は core/backup_panel.js） ----
 const backupModal = document.getElementById('backupModal');
 const isData = (v) => v instanceof ArrayBuffer || v instanceof Uint8Array;
@@ -5497,7 +5789,7 @@ function sameData(a, b) {
 const BACKUP_SETTINGS = [
     ['pads', 'パッドとコントローラーの割り当て', /^(controllerPad|touchPad)(:|$)|^pad(Rapid|GamesOff)$|^waitPress$/, /^webm7\.ui\.pad$/],
     ['keys', 'キーボードの割り当て', /^(arrowKeysNumericPad|romaji)$/, /^(webm7\.(keymap\.|ui\.(vkbd|kbd))|fm7_breakkey$)/],
-    ['other', '機種・画面・速度・音など', /^(machineType|startupSystem|mouseMode|kanjiCard|fmCard|speed|romSlotSource|sectionState|uiSkins|screenRotation|scaleMode)$/,
+    ['other', '機種・画面・速度・音など', /^(machineType|startupSystem|mouseMode|kanjiCard|fmCard|speed|romSlotSource|sectionState|uiSkins|screenRotation|scaleMode|stateOwn)$/,
         /^webm7\.ui\.view$|^fm7_(volume|muted|drive_noise_enabled|drive_noise_volume|fast_read_mode)$/],
 ];
 async function dbKeys(store) {
@@ -5528,8 +5820,8 @@ const backupHost = {
             items.push({ group: 'recent', id: String(it.id), title: it.label || it.fileName, size: it.dataSize, note: `${diskNote(kind)} / ${new Date(it.lastUsed).toLocaleDateString('ja-JP')}`,
                 meta: { name: it.fileName, size: it.dataSize },
                 read: async function* () {
-                    const { slotKind, fileName, label, size, lastUsed, useCount } = it;
-                    yield ['item', { slotKind, fileName, label, size, lastUsed, useCount, data: await recentGetData(it.id) }];
+                    const { slotKind, fileName, label, size, lastUsed, useCount, written = null } = it;
+                    yield ['item', { slotKind, fileName, label, size, lastUsed, useCount, written, data: await recentGetData(it.id) }];
                 } });
         }
         const states = [];
@@ -5678,7 +5970,7 @@ backupModal.addEventListener('click', (e) => { if (e.target === backupModal) clo
 
 // 前回の自動保存があれば、起動時に続きからの再開を勧める。
 document.getElementById('resumeBtn').addEventListener('click', async () => {
-    if (!await loadStateEntry(await loadSetting('stateLast') || '')) resumeBar.hidden = true;
+    if (!await loadStateEntry(await loadSetting('stateLast') || '', { own: true })) resumeBar.hidden = true;
 });
 document.getElementById('resumeDismissBtn').addEventListener('click', () => { resumeBar.hidden = true; });
 powerToggle.addEventListener('change', () => {
@@ -5906,7 +6198,7 @@ async function quickLoad() {
     await _statesReady;
     const key = stateKey(STATE_QUICK);
     if (!await dbGet(STORE_STATES, key)) { say(`「${gameLabel(gameOf(key))}」のクイックセーブはまだありません`, 2500); return; }
-    if (await loadStateEntry(key) && fm7._running) say('クイックセーブから再開しました', 1500);
+    if (await loadStateEntry(key) && fm7._running && !stateNote) say('クイックセーブから再開しました', 1500);
 }
 
 // コントローラーと画面のゲームパッドに割り当てられる機能
@@ -6255,49 +6547,44 @@ let showTouchPad;
 }
 
 // Disk eject
-function setupDiskEject(btn, fileInput, statusEl, driveNum) {
-    btn.addEventListener('click', async () => {
-        await keepDiskWrites(driveNum);
-        // Confirm if the bound library item has unsaved writes.
-        if (_diskModified[driveNum] && _libBindCache['drive' + driveNum] != null) {
-            const libId = _libBindCache['drive' + driveNum];
-            const item = await libGet(libId);
-            const nm = item ? item.name : `Drive ${driveNum}`;
-            const choice = confirm(
-                `Drive ${driveNum} の "${nm}" に未反映の変更があります。\n` +
-                `OK: ライブラリへ反映してから取り外す\n` +
-                `キャンセル: 変更を破棄して取り外す`);
-            if (choice && item) {
-                const buf = fm7.saveDiskImage(driveNum);
-                if (buf) {
-                    item.data = buf;
-                    item.size = buf.byteLength;
-                    item.modified = new Date().toISOString();
-                    await libUpdate(item);
-                }
-            }
-        }
-        fm7.fdc.ejectDisk(driveNum);
-        fileInput.value = '';
-        _diskHandle[driveNum] = null;
-        _diskRecentId[driveNum] = null;
-        _diskName[driveNum] = '';
-        _diskModified[driveNum] = false;
-        _libBindCache['drive' + driveNum] = null;
-        statusEl.textContent = '--';
-        statusEl.classList.remove('loaded');
-        updateDiskInfo(driveNum);
-        const sel = driveNum === 0 ? diskSelectEl0 : diskSelectEl1;
-        sel.style.display = 'none';
-        sel.innerHTML = '';
-        await dbDelete(STORE_DISKS, `drive${driveNum}`);
-        await libBindingClear('drive' + driveNum);
-        await renderLibrary();
-        if (typeof updatePowerReadiness === 'function') updatePowerReadiness();
-    });
+// 取り出せたら true。残っていない変更があるときは、失う前に尋ねる。
+async function ejectDrive(driveNum) {
+    await keepDiskWrites(driveNum);
+    const slot = 'drive' + driveNum;
+    const [fileInput, statusEl, sel] = driveNum === 0 ? [diskFileInput0, diskStatusEl0, diskSelectEl0] : [diskFileInput1, diskStatusEl1, diskSelectEl1];
+    if (_diskModified[driveNum] && fm7.fdc.disks[driveNum] && !diskWritesKept(driveNum)) {
+        const item = _libBindCache[slot] != null ? await libGet(_libBindCache[slot]) : null;
+        const title = `Drive ${driveNum} の「${item ? item.name : _diskName[driveNum]}」`;
+        if (item && confirm(`${title}に、Library へ反映していない変更があります。\n反映してから取り出しますか？`)) {
+            const buf = fm7.saveDiskImage(driveNum);
+            if (!buf) { alert('Library へ反映できなかったので、取り出しませんでした。'); return false; }
+            item.data = buf;
+            item.size = buf.byteLength;
+            item.modified = new Date().toISOString();
+            await libUpdate(item);
+        } else if (!confirm(`${title}の変更を残さずに取り出しますか？\nゲームの中のセーブなど、書き込んだ内容は失われます。`)) return false;
+    }
+    fm7.fdc.ejectDisk(driveNum);
+    fileInput.value = '';
+    _diskHandle[driveNum] = null;
+    _diskRecentId[driveNum] = null;
+    _diskName[driveNum] = '';
+    _diskModified[driveNum] = false;
+    _libBindCache[slot] = null;
+    statusEl.textContent = '--';
+    statusEl.classList.remove('loaded');
+    updateDiskInfo(driveNum);
+    sel.style.display = 'none';
+    sel.innerHTML = '';
+    await dbDelete(STORE_DISKS, slot);
+    await libBindingClear(slot);
+    await recentForgetSlot(slot);
+    await renderLibrary();
+    updatePowerReadiness();
+    return true;
 }
-setupDiskEject(diskEjectBtn0, diskFileInput0, diskStatusEl0, 0);
-setupDiskEject(diskEjectBtn1, diskFileInput1, diskStatusEl1, 1);
+diskEjectBtn0.addEventListener('click', () => { ejectDrive(0).catch(console.error); });
+diskEjectBtn1.addEventListener('click', () => { ejectDrive(1).catch(console.error); });
 
 // Disk save: re-serialize the (written-to) image to .d77, download + persist.
 function diskBaseName(driveNum) {
@@ -6333,7 +6620,7 @@ setupDiskSave(diskSaveBtn0, diskStatusEl0, 0);
 setupDiskSave(diskSaveBtn1, diskStatusEl1, 1);
 
 // Tape eject
-tapeEjectBtn.addEventListener('click', async () => {
+async function ejectTape() {
     fm7.cmt.eject();
     tapeFileEl.value = '';
     tapeStatusEl.textContent = '--';
@@ -6341,15 +6628,21 @@ tapeEjectBtn.addEventListener('click', async () => {
     cmtInfo.textContent = '';
     _libBindCache.tape = null;
     await libBindingClear('tape');
+    await recentForgetSlot('tape');
     await renderLibrary();
-});
+    return true;
+}
+tapeEjectBtn.addEventListener('click', () => { ejectTape().catch(console.error); });
 
 // Reset: stop → reload disks from handles → reset → immediately restart.
 // The Reset button forgets the debugger's breakpoints; the debugger's
 // Restart (keepBreakpoints) keeps them.
 async function restartMachine(keepBreakpoints = false) {
+    if (stateBusy) return;
     fm7.stop();
+    const loads = stateLoads;
     await reloadAllDisksFromHandles();
+    if (await stateLoadedSince(loads)) return;
     updateMachineType();
     fm7.setFMCard(document.getElementById('fmCardCheck').checked);
     if (fmCardHint) fmCardHint.style.display = 'none';
@@ -8907,6 +9200,7 @@ function uiOnMachineChanged(machine) {
         switchModal.addEventListener('click', (e) => { if (e.target === switchModal) closeSwitch(); });
         document.getElementById('switchGo').addEventListener('click', () => {
             closeSwitch();
+            keepUndo('機種を変える前に戻る');
             if (powerToggle.checked) powerToggle.click();
             if (machineTypeSelect.disabled) return;
             chooseMachine(wanted);

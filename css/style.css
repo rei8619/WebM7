@@ -4255,7 +4255,7 @@ body {
              user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .quick-btn.active { color: var(--ui-accent-text); background: var(--ui-accent); }
 #rewindBtn { touch-action: none; }
-@media (max-width: 600px) { .quick-row { gap: 5px; } .quick-btn { padding: 2px; font-size: 13px; white-space: nowrap; } }
+@media (max-width: 600px) { .quick-row { gap: 5px; } .quick-btn { padding: 2px; font-size: 13px; white-space: nowrap; } .quick-icon { display: none; } }
 .rewind-note { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 6px 12px; border-radius: 6px;
                font-size: 14px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, 0.8); pointer-events: none; }
 .rewind-note[hidden] { display: none; }
@@ -4305,7 +4305,13 @@ body {
 .state-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
 .state-actions { display: flex; gap: 6px; flex: none; }
 .state-actions button { min-width: 48px; min-height: 40px; }
-.backup-open { min-height: 44px; padding: 4px 14px; margin: 4px 0; }
+.state-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.state-tools button { min-height: 44px; padding: 4px 14px; }
+.state-tools [hidden] { display: none; }
+#diskModal .state-row input { width: 26px; height: 26px; flex: none; }
+#diskModal label.state-row { min-height: 52px; cursor: pointer; }
+#diskModal label.state-row:has(:disabled) { opacity: 0.5; cursor: default; }
+@media (max-width: 600px) { #diskModal .disk-row { flex-wrap: wrap; } #diskModal .disk-row .state-text { flex-basis: 100%; } #diskModal .disk-row .state-actions button { padding: 4px 16px; } }
 /* コントローラーの設定 */
 .pad-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--ui-border); font-size: 14px; }
 .pad-row.hit { color: var(--ui-accent-text); background: var(--ui-accent); }
@@ -4329,9 +4335,9 @@ body {
 .cheat-bar b { flex: 1; font-size: 12px; white-space: nowrap; }
 .cheat-bar button { min-height: 44px; padding: 2px 9px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 
-#stateModal, #padModal, #cheatModal, #backupModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
+#stateModal, #diskModal, #padModal, #cheatModal, #backupModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
 @media (max-width: 600px) {
-    :is(#stateModal, #padModal, #cheatModal, #backupModal) .modal-content { padding: 16px 12px; width: 96vw; }
+    :is(#stateModal, #diskModal, #padModal, #cheatModal, #backupModal) .modal-content { padding: 16px 12px; width: 96vw; }
     .state-row { gap: 8px; }
     .state-thumb { width: 56px; height: 35px; }
     .state-text { font-size: 0.72rem; }
@@ -4391,7 +4397,11 @@ body {
         display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-content: start; align-self: start;
         width: auto; margin: 0; padding: 5px 5px 0; border: 0; background: none; z-index: 2;
     }
+    /* 7 つを 3 段に収める（段が増えると、右の小さいボタンも下がって A・B に重なる） */
     body:not([data-view="page"]) .quick-row { grid-area: 1 / 1; }
+    body[data-view="side"] #stage .quick-row { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 3px; }
+    body[data-view="side"] .quick-row > * { grid-column: span 3; }
+    body[data-view="side"] .quick-row > :is(#cheatBtn, #romajiBtn, #viewBtn) { grid-column: span 2; }
     body:not([data-view="page"]) #inputSwitch { grid-area: 2 / 1; z-index: 5; }
     body:not([data-view="page"]) #mobileBar { grid-area: 1 / 3; }
     body:not([data-view="page"]) .tp-small { grid-area: 2 / 3; }
@@ -4426,7 +4436,6 @@ body {
     body[data-view="big"] :is(.quick-btn, #inputSwitch button, #mobileBar button, #mobileBar select, .tp-dpad, .tp-buttons button, .tp-small button) { opacity: 0.55; }
     body[data-view="big"] :is(.quick-btn, .tp-btn, .tp-key).active { opacity: 0.85; }
     body[data-view="big"] :is(#padSetBtn, #cheatBtn, #romajiBtn, #mobilePauseBtn, #mobileResetBtn, .mobile-power-switch) { display: none !important; }
-    body[data-view="big"] #viewBtn { grid-column: 1 / -1; }
     body[data-view="big"] #mobileBar:has(#landFullBtn) #mobileSpeed { grid-column: auto; }
     body[data-view="big"] #mobileBar #landFullBtn { grid-column: 1 / -1; }
 
