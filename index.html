@@ -1333,16 +1333,19 @@
         <button class="modal-close" id="stateClose" aria-label="閉じる">&times;</button>
         <h1 id="stateTitle">ステートセーブ</h1>
         <label class="state-game">ゲーム <select id="stateGame"></select></label>
-        <div class="state-files">
-            <button type="button" id="stateExportAll">全部を書き出す</button>
-            <button type="button" id="stateImport">ファイルから戻す</button>
-            <input type="file" id="stateImportFile" hidden>
-        </div>
+        <button type="button" id="backupBtn" class="backup-open">バックアップ・復元</button>
         <p id="stateMsg" role="status"></p>
-        <button type="button" id="stateFileAgain" hidden>ここを押して保存</button>
         <div id="stateList"></div>
-        <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
-        <p class="md-fine">「書出」は 1 つを、「全部を書き出す」はすべてのゲームの保存データを、1 つのファイルにします。「ファイルから戻す」で、空いているスロットに戻ります。今ある保存データには上書きしません。ファイルにはゲームのディスクの中身が入っているので、ほかの人に渡したり、公開したりしないでください。</p>
+        <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。「バックアップ・復元」でファイルに残しておけます。</p>
+    </div>
+</div>
+
+<!-- Backup Modal -->
+<div class="modal-overlay" id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+    <div class="modal-content">
+        <button class="modal-close" id="backupClose" aria-label="閉じる">&times;</button>
+        <h1 id="backupTitle">バックアップ・復元</h1>
+        <div id="backupBox"></div>
     </div>
 </div>
 
@@ -1525,7 +1528,7 @@ import { FloppyImage } from './core/fdc.js';
 import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
          TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings } from './core/pads.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
-import { packStates, unpackStates, StateFileError } from './core/state_file.js';
+import { backupPanel } from './core/backup_panel.js';
 import {
     GRAPH_MODE_CODES,
     KANA_OVERRIDE, KANA_SHIFT_OVERRIDE,
@@ -5217,16 +5220,17 @@ const _statesReady = (async () => {
 })().catch((err) => { console.error('State migration failed:', err); });
 
 // dbPut と違い、書けなかったこと（容量不足など）を呼び出し元へ伝える。
-async function statePut(key, entry) {
+async function dbWrite(store, key, value) {
     const db = await openDB();
     await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_STATES, 'readwrite');
-        tx.objectStore(STORE_STATES).put(entry, key);
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(value, key);
         if (tx.commit) tx.commit();   // ページが閉じる前に書き終えるため、待たずに確定する
         tx.oncomplete = () => resolve();
         tx.onerror = tx.onabort = () => reject(tx.error);
     });
 }
+const statePut = (key, entry) => dbWrite(STORE_STATES, key, entry);
 
 function stateThumbnail() {
     const c = document.createElement('canvas');
@@ -5423,7 +5427,7 @@ async function renderStateList() {
             actions.append(b);
         };
         if (!auto && canSave) add('保存', 'save');
-        if (entry) { add('読込', 'load'); add('書出', 'export'); add('削除', 'delete'); }
+        if (entry) { add('読込', 'load'); add('削除', 'delete'); }
         row.append(thumb, text, actions);
         rows.push(row);
     }
@@ -5436,7 +5440,6 @@ async function openStateModal() {
     stateHeldRun = emuState === 'running';
     if (stateHeldRun) fm7.stop();
     stateMsgEl.textContent = emuState === 'stopped' ? '電源を入れると保存できます。' : '';
-    stateFileAgain.hidden = true;
     stateModal.classList.add('open');
     await _statesReady;
     stateGameSel.replaceChildren();
@@ -5453,14 +5456,8 @@ stateModal.addEventListener('click', (e) => { if (e.target === stateModal) close
 
 stateListEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-act]');
-    if (!btn || stateBusy || stateFileBusy) return;
+    if (!btn || stateBusy) return;
     const { act, key } = btn.dataset;
-    stateFileAgain.hidden = true;
-    if (act === 'export') {
-        const slot = slotLabel(slotOf(key)).replace(/（.*）| /g, '');
-        await exportStates([key], `${gameLabel(gameOf(key))}_${slot}`);
-        return;
-    }
     try {
         if (act === 'save') {
             if (await dbGet(STORE_STATES, key) && !confirm('このスロットに上書きしますか？')) return;
@@ -5485,134 +5482,197 @@ stateListEl.addEventListener('click', async (e) => {
     }
 });
 
-// ---- ファイルへの書き出しと、ファイルからの読み込み ----
-const stateFileAgain = document.getElementById('stateFileAgain');
-const stateImportFile = document.getElementById('stateImportFile');
-let stateFileBusy = false;
-let stateFileReady = null;      // 書き出したが、まだ渡せていないファイル
-// 下のスロットを押したときも、結果が見えるところまで動かす
-function sayStateFile(text) {
-    stateMsgEl.textContent = text;
-    (stateFileAgain.hidden ? stateMsgEl : stateFileAgain).scrollIntoView({ block: 'nearest' });
+// ---- バックアップと復元（画面は core/backup_panel.js） ----
+const backupModal = document.getElementById('backupModal');
+const isData = (v) => v instanceof ArrayBuffer || v instanceof Uint8Array;
+function sameData(a, b) {
+    if (!isData(a) || !isData(b) || a.byteLength !== b.byteLength) return false;
+    const x = new Uint8Array(a), y = new Uint8Array(b);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
 }
+// 設定の分け方。ここにないもの（続きの場所、端末ごとの番号など）は入れない
+const BACKUP_SETTINGS = [
+    ['pads', 'パッドとコントローラーの割り当て', /^(controllerPad|touchPad)(:|$)|^pad(Rapid|GamesOff)$|^waitPress$/, /^webm7\.ui\.pad$/],
+    ['keys', 'キーボードの割り当て', /^(arrowKeysNumericPad|romaji)$/, /^(webm7\.(keymap\.|ui\.(vkbd|kbd))|fm7_breakkey$)/],
+    ['other', '機種・画面・速度・音など', /^(machineType|startupSystem|mouseMode|kanjiCard|fmCard|speed|romSlotSource|sectionState|uiSkins|screenRotation|scaleMode)$/,
+        /^webm7\.ui\.view$|^fm7_(volume|muted|drive_noise_enabled|drive_noise_volume|fast_read_mode)$/],
+];
+async function dbKeys(store) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const req = db.transaction(store).objectStore(store).getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+const withData = (it) => it.dataSize > 0 && (it.source || {}).libId == null;
+const diskNote = (kind) => (kind === 'tape' ? 'テープ' : 'ディスク');
 
-// スマートフォンでは共有の画面（「"ファイル"に保存」など）を、ほかではダウンロードを使う。
-async function handOverStateFile(file, again = false) {
-    stateFileAgain.hidden = true;
-    stateFileReady = null;
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-            await navigator.share({ files: [file] });
-            sayStateFile('書き出しました。');
-            return;
-        } catch (err) {
-            if (err.name === 'AbortError') { sayStateFile('書き出しをやめました。'); return; }
-            // 用意に時間がかかると、ボタンを押し直すまで共有の画面を出せない
-            if (!again) {
-                stateFileReady = file;
-                stateFileAgain.hidden = false;
-                sayStateFile('ファイルの用意ができました。');
-                return;
+const backupHost = {
+    app: 'webm7', name: 'WebM7', hint: 'md-fine', ask: async (text) => confirm(text),
+    groups: [['library', 'Libraryのディスク・テープ'], ['recent', '使ったディスク・テープ（ゲームの中のセーブ入り）'],
+        ['states', 'ステートセーブ'], ['roms', 'ROM'], ['cheats', 'チート'], ['settings', '設定']],
+
+    async list() {
+        await _statesReady;
+        await keepAllDiskWrites();
+        const items = [];
+        for (const { id, name, kind, size, modified } of await libList()) {
+            items.push({ group: 'library', id: String(id), title: name, size, note: [diskNote(kind), modified && new Date(modified).toLocaleDateString('ja-JP')].filter(Boolean).join(' / '),
+                meta: { name, size }, read: async function* () { const { id: _, ...item } = await libGet(id); yield ['item', item]; } });
+        }
+        for (const kind of ['disk', 'tape']) for (const it of (await recentList(kind)).filter(withData)) {
+            items.push({ group: 'recent', id: String(it.id), title: it.label || it.fileName, size: it.dataSize, note: `${diskNote(kind)} / ${new Date(it.lastUsed).toLocaleDateString('ja-JP')}`,
+                meta: { name: it.fileName, size: it.dataSize },
+                read: async function* () {
+                    const { slotKind, fileName, label, size, lastUsed, useCount } = it;
+                    yield ['item', { slotKind, fileName, label, size, lastUsed, useCount, data: await recentGetData(it.id) }];
+                } });
+        }
+        const states = [];
+        for (const key of (await stateKeys()).filter((k) => k.includes('@'))) {
+            const entry = await dbGet(STORE_STATES, key);
+            if (!entry) continue;
+            const machine = [...machineTypeSelect.options].find((o) => o.value === entry.model);
+            states.push({ group: 'states', id: key, title: `${gameLabel(gameOf(key))}　${slotLabel(slotOf(key))}`, shot: entry.thumb,
+                note: [new Date(entry.savedAt).toLocaleString('ja-JP'), machine ? machine.textContent.trim() : entry.model].join(' / '),
+                size: entry.state.nodes.reduce((n, { data }) => n + (data ? data.byteLength : 0), 0),
+                meta: { key, savedAt: entry.savedAt, shot: entry.thumb },
+                // この端末でだけ通じるもの（ファイルへの参照、履歴やLibraryの番号）は入れない
+                read: async function* () {
+                    const e = await dbGet(STORE_STATES, key);
+                    delete e.imported;
+                    for (const d of e.drives) d.handle = d.recentId = d.libId = null;
+                    if (e.tape) e.tape.libId = null;
+                    yield ['entry', e];
+                } });
+        }
+        // 自動の枠は最後に。戻すときに、番号のスロットを先に元の場所へ置くため
+        const rank = (i) => (slotOf(i.id) === STATE_AUTO ? 1 : 0);
+        items.push(...states.sort((a, b) => rank(a) - rank(b) || gameOf(a.id).localeCompare(gameOf(b.id), 'ja') || a.id.localeCompare(b.id)));
+        for (const slot of await dbKeys(STORE_ROMS)) {
+            const size = ((await loadROM(slot)) || {}).byteLength || 0;
+            items.push({ group: 'roms', id: String(slot), title: `${slot} のROM`, size, meta: {}, read: async function* () { yield ['rom', await loadROM(slot)]; } });
+        }
+        const cheats = await loadSetting('cheats') || {};
+        for (const [game, list] of Object.entries(cheats.games || {})) {
+            items.push({ group: 'cheats', id: `game:${game}`, title: gameLabel(game), note: `${list.length}個`, meta: {}, read: async function* () { yield ['cheats', list]; } });
+        }
+        if (cheats.force) items.push({ group: 'cheats', id: 'force', title: '「デスフォース」専用のチート', meta: {}, read: async function* () { yield ['cheats', cheats.force]; } });
+        const keys = await dbKeys(STORE_SETTINGS);
+        for (const [id, title, inDb, inLocal] of BACKUP_SETTINGS) {
+            const db = keys.filter((k) => inDb.test(k)), local = Object.keys(localStorage).filter((k) => inLocal.test(k));
+            if (!db.length && !local.length) continue;
+            items.push({ group: 'settings', id, title, meta: {}, read: async function* () {
+                for (const k of db) yield [['db', k], await loadSetting(k)];
+                for (const k of local) yield [['local', k], localStorage.getItem(k)];
+            } });
+        }
+        return items;
+    },
+
+    async look() {
+        const now = await this.list();
+        const has = (i, test) => now.some((n) => n.group === i.group && test(n));
+        const empty = !now.some((n) => ['library', 'recent', 'states', 'roms'].includes(n.group));
+        return { empty, stateOf: (i) => {
+            if (i.group === 'states') return has(i, (n) => gameOf(n.id) === gameOf(i.id) && n.meta.savedAt === i.meta.savedAt) ? 'same' : 'new';
+            if (i.group === 'library' || i.group === 'recent') return has(i, (n) => n.meta.name === i.meta.name && n.meta.size === i.meta.size) ? 'beside' : 'new';
+            return has(i, (n) => n.id === i.id) ? 'replace' : 'new';
+        } };
+    },
+
+    /** 1 つ戻す。結果は count の項目名で返す。 */
+    async put(item) {
+        const first = async () => { for await (const [, value] of item.read()) return value; };
+        if (item.group === 'states') {
+            const entry = await first();
+            if (entry.state.version !== STATE_VERSION || entry.drives.length !== 2 || ![...machineTypeSelect.options].some((o) => o.value === entry.model)) throw new Error('State: unknown');
+            const from = slotOf(item.id), game = gameOf(item.id);
+            const numbered = from === STATE_QUICK || STATE_SLOTS.includes(from) ? [from, ...STATE_SLOTS] : STATE_SLOTS;
+            let free = null;
+            for (const slot of new Set([...numbered, STATE_QUICK, STATE_AUTO])) {
+                const old = await dbGet(STORE_STATES, stateKey(slot, game));
+                if (old && old.savedAt === entry.savedAt) return 'same';
+                if (!old && !free && numbered.includes(slot)) free = slot;
+            }
+            if (!free) return 'full';
+            await statePut(stateKey(free, game), { ...entry, imported: true });
+            noteStateTime(game, Date.parse(entry.savedAt) || 0);
+        } else if (item.group === 'library') {
+            const got = await first();
+            if (!isData(got.data)) throw new Error('Library: no data');
+            if ((await libList()).some((n) => n.name === got.name && sameData(n.data, got.data))) return 'same';
+            delete got.id;
+            await libAdd(got);
+        } else if (item.group === 'recent') {
+            const { data, ...got } = await first();
+            if (!isData(data) || !['disk', 'tape'].includes(got.slotKind)) throw new Error('Recent: no data');
+            for (const n of (await recentList(got.slotKind)).filter((r) => withData(r) && r.fileName === got.fileName && r.dataSize === data.byteLength)) {
+                if (sameData(await recentGetData(n.id), data)) return 'same';
+                got.label = `${got.label || got.fileName}（バックアップ）`;
+            }
+            if (await recentPut({ ...got, source: {}, missing: false }, data) === undefined) throw new DOMException('', 'QuotaExceededError');
+        } else if (item.group === 'roms') {
+            const data = await first();
+            if (!isData(data)) throw new Error('ROM: no data');
+            await dbWrite(STORE_ROMS, item.id, data);
+        } else if (item.group === 'cheats') {
+            const was = await loadSetting('cheats') || {}, got = await first();
+            const force = item.id === 'force';
+            await dbWrite(STORE_SETTINGS, 'cheats', force ? { games: {}, ...was, force: got }
+                : { force: {}, ...was, games: { ...was.games, [item.id.slice(5)]: got } });
+        } else {
+            const [, , inDb, inLocal] = BACKUP_SETTINGS.find(([id]) => id === item.id);
+            for await (const [[where, key], value] of item.read()) {
+                if (where === 'db' && inDb.test(key)) await dbWrite(STORE_SETTINGS, key, value);
+                else if (where === 'local' && inLocal.test(key)) localStorage.setItem(key, value);
             }
         }
-    }
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url; a.download = file.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    sayStateFile('ダウンロードしました。');
-}
-stateFileAgain.addEventListener('click', () => { if (stateFileReady) handOverStateFile(stateFileReady, true); });
-
-async function exportStates(keys, name) {
-    stateFileBusy = true;
-    sayStateFile('書き出しています…');
-    let file;
-    try {
-        const blob = await packStates((async function* () {
-            for (const key of keys) {
-                const entry = await dbGet(STORE_STATES, key);
-                if (entry) yield { key, entry };
-            }
-        })());
-        const now = new Date(), two = (n) => String(n).padStart(2, '0');
-        const time = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`;
-        const safe = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 80);
-        file = new File([blob], `${safe}_${time}.webm7`, { type: 'application/octet-stream' });
-    } catch (err) {
-        console.error('State export failed:', err);
-        sayStateFile('書き出せませんでした。');
-        return;
-    } finally { stateFileBusy = false; }
-    await handOverStateFile(file);
-}
-document.getElementById('stateExportAll').addEventListener('click', async () => {
-    if (stateBusy || stateFileBusy) return;
-    await _statesReady;
-    // 自動の枠は最後に。戻すときに、番号のスロットを先に元の場所へ置くため
-    const auto = (k) => slotOf(k) === STATE_AUTO;
-    const keys = (await stateKeys()).filter((k) => k.includes('@')).sort((a, b) => auto(a) - auto(b));
-    if (!keys.length) { sayStateFile('書き出す保存データがありません。'); return; }
-    await exportStates(keys, 'WebM7_セーブ全部');
-});
-
-const STATE_FILE_ERRORS = {
-    format: 'WebM7 のセーブのファイルではありません。',
-    broken: 'ファイルが壊れていて、読み込めませんでした。',
-    version: '別の版で作られたファイルのため、読み込めません。',
-    unzip: 'このブラウザは古いため、読み込めません。iPhone は iOS 16.4 以降が必要です。',
-};
-
-// 今ある保存データには上書きせず、元のスロットが使われていれば空いているスロットへ戻す。
-async function importStates(file) {
-    stateFileBusy = true;
-    stateFileAgain.hidden = true;
-    stateMsgEl.textContent = '読み込んでいます…';
-    let back = 0, had = 0, full = 0, problem = '', game = null;
-    try {
-        for await (const { key, entry } of unpackStates(file)) {
-            if (![...machineTypeSelect.options].some((o) => o.value === entry.model)) throw new StateFileError('version');
-            const from = slotOf(key), to = gameOf(key);
-            // 自動の枠は遊ぶたびに書き換わるので、番号のスロットに置く
-            const first = from === STATE_QUICK || STATE_SLOTS.includes(from) ? [from] : [];
-            let free = null, same = false;
-            for (const slot of new Set([...first, ...STATE_SLOTS, STATE_QUICK, STATE_AUTO])) {
-                const old = await dbGet(STORE_STATES, stateKey(slot, to));
-                if (old && old.savedAt === entry.savedAt) { same = true; break; }
-                if (!old && !free && (first.includes(slot) || STATE_SLOTS.includes(slot))) free = slot;
-            }
-            if (game === null) game = to;
-            if (same) { had++; continue; }
-            if (!free) { full++; continue; }
-            await statePut(stateKey(free, to), { ...entry, imported: true });
-            noteStateTime(to, Date.parse(entry.savedAt));
-            back++;
-        }
+        return 'done';
+    },
+    async restore(items, count, progress) {
+        if (items.some(needsReload)) await autoSaveState();
+        let n = 0;
+        for (const item of items) { count[await this.put(item)]++; progress(++n); }
         if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    } catch (err) {
-        console.error('State import failed:', err);
-        problem = err instanceof StateFileError ? STATE_FILE_ERRORS[err.reason]
-            : err && err.name === 'QuotaExceededError' ? '空き容量が足りません。' : '読み込めませんでした。';
-    } finally { stateFileBusy = false; }
-    if (game !== null) {
-        await renderStateGames(game);
-        await renderStateList();
-    }
-    sayStateFile([
-        back && `${back}個を戻しました。「読込」を押すと、その続きから遊べます。`,
-        had && `${had}個は、同じものがもうあります。`,
-        full && `${full}個は、空いているスロットがなく戻せませんでした。いらないスロットを削除してから、もう一度戻してください。`,
-        problem,
-    ].filter(Boolean).join(' ') || '保存データが入っていませんでした。');
+    },
+    async finish(items, message) {
+        if (items.some(needsReload)) {      // ROMと設定は、開き直したときに読まれる
+            sessionStorage.setItem('webm7.backup.note', message);
+            location.reload();
+            await new Promise(() => {});
+        }
+        await recentRefreshCounts();
+        await renderLibrary();
+    },
+};
+const needsReload = (i) => ['roms', 'cheats', 'settings'].includes(i.group);
+const backup = backupPanel(document.getElementById('backupBox'), backupHost);
+let backupHeldRun = false;
+function openBackup(message) {
+    if (stateBusy || backupModal.classList.contains('open')) return;
+    backupHeldRun = !stateHeldRun && emuState === 'running';
+    if (backupHeldRun) fm7.stop();
+    backupModal.classList.add('open');
+    backup.show(message);
 }
-document.getElementById('stateImport').addEventListener('click', () => {
-    if (!stateBusy && !stateFileBusy) stateImportFile.click();
-});
-stateImportFile.addEventListener('change', async () => {
-    const file = stateImportFile.files[0];
-    if (file) await importStates(file).catch(console.error);
-    stateImportFile.value = '';     // 同じファイルをもう一度選べるように
-});
+function closeBackup() {
+    if (backup.working) return;
+    backupModal.classList.remove('open');
+    if (backupHeldRun && emuState === 'running') fm7.start(canvas);
+    backupHeldRun = false;
+    if (stateModal.classList.contains('open')) renderStateList().catch(console.error);
+}
+document.getElementById('backupBtn').addEventListener('click', () => openBackup());
+document.getElementById('backupClose').addEventListener('click', closeBackup);
+backupModal.addEventListener('click', (e) => { if (e.target === backupModal) closeBackup(); });
+{
+    const message = sessionStorage.getItem('webm7.backup.note');
+    sessionStorage.removeItem('webm7.backup.note');
+    if (message) openBackup(message);
+}
 
 // 前回の自動保存があれば、起動時に続きからの再開を勧める。
 document.getElementById('resumeBtn').addEventListener('click', async () => {
@@ -8487,7 +8547,10 @@ document.querySelectorAll('.help-icon').forEach(icon => {
 });
 
 // Auto-open: help on first visit, changelog on subsequent visits
-if (localStorage.getItem('fm7_help_seen')) {
+// (復元の結果を出しているときは、重ねない)
+if (backupModal.classList.contains('open')) {
+    helpModal.classList.remove('open');
+} else if (localStorage.getItem('fm7_help_seen')) {
     document.getElementById('changelogLink').click();
 } else {
     helpModal.classList.add('open');

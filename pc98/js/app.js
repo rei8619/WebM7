@@ -10,6 +10,7 @@ import { CleanPcm } from './cleanpcm.js';
 import { Cheats, Search, MODES, KINDS, knownCheats, topOf, readValue, writeValue } from './cheats.js';
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
+import { backupPanel } from './backup_panel.js';
 
 const $ = (id) => document.getElementById(id);
 const base = import.meta.url;
@@ -26,7 +27,8 @@ const settings = {
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 // Settings from before the fifth small button: everything else stays as it was.
 if (settings.touch.buttons.s5 === undefined) settings.touch = { ...settings.touch, buttons: { ...settings.touch.buttons, s5: TOUCH_DEFAULTS.buttons.s5 } };
-const saveSettings = () => { try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
+let frozen = false;          // a backup was put back: nothing may write over it until the page is loaded again
+const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 // ---- messages
 
@@ -544,7 +546,7 @@ function diskChanged() { if (!keepTimer) keepTimer = setTimeout(keepDisks, 1000)
 function keepDisks() {
     clearTimeout(keepTimer);
     keepTimer = 0;
-    if (!machine) return keeping;
+    if (!machine || frozen) return keeping;
     machine.syncDisks();
     const list = [], after = [];
     for (const d of machine.disks.values()) {
@@ -861,7 +863,7 @@ async function saveState(key, label) {
 }
 let autoRunning = false, autoAt = 0;
 async function autoSave(soft) {
-    if (!machine || played === undefined || autoRunning || rewindBy.size || busy) return;
+    if (!machine || frozen || played === undefined || autoRunning || rewindBy.size || busy) return;
     if (!soft && Date.now() - autoAt < 1000) return;
     autoRunning = true;
     autoAt = Date.now();
@@ -1334,6 +1336,7 @@ const pages = {
     machine: async () => { if (!running) await findGame(); fillSettings(); await showMachine(); await showRoms(); },
     midi: async () => { fillSettings(); await showFiles('midi-list', (f) => f.kind === 'mt32' || f.kind === 'sc55'); },
     cheat: async () => { if (!running) await findGame(); await gameCheats(); showCheats(); },
+    backup: () => { if (!backup.working) backup.show(backupNote); backupNote = ''; },
     about: async () => {
         if (!navigator.storage || !navigator.storage.estimate) return;
         const { usage, quota } = await navigator.storage.estimate();
@@ -1355,6 +1358,7 @@ function closeSheet() { shownGame = null; $('sheet').hidden = true; controller.c
 function toggleSheet(page) { if (!$('sheet').hidden && sheetPage === page) closeSheet(); else openSheet(page); }
 function refresh() { if (!$('sheet').hidden && pages[sheetPage]) Promise.resolve(pages[sheetPage]()).catch((e) => failed('表示できませんでした', e)); }
 for (const t of document.querySelectorAll('[data-tab]')) t.onclick = () => openSheet(t.dataset.tab);
+for (const t of document.querySelectorAll('[data-open]')) t.onclick = () => openSheet(t.dataset.open);
 $('sheet-close').onclick = closeSheet;
 
 const button = (text, action, on = false) => {
@@ -1781,6 +1785,114 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false); } });
 
+// ---- backup: the window is backup_panel.js, here is what there is to keep
+
+const KINDS98 = { fdd: 'フロッピー', hdd: 'ハードディスク', cd: 'CD-ROM' };
+const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て', ['touch', 'controller', 'rapid', 'pad', 'mousing']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
+    ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'view']]];
+const stateSlot = (slot) => (slot === 'auto' ? '自動（続きから）' : slot === 'last' ? '自動（前回の続き）' : (SLOTS.find(([id]) => id === slot) || [0, slot])[1]);
+const slotKey = (id) => JSON.parse(id);     // [game, slot], or a slot alone from before
+const inPages = (id) => store.keysOf('pages', store.pageRange(id));
+const backupHost = {
+    app: 'web98', name: 'Web98', hint: 'hint', ask,
+    groups: [['disks', 'ディスク（追加した時のまま）'], ['writes', 'ディスクに書き込まれた内容（ゲームの中のセーブ）'], ['states', 'セーブ'], ['roms', 'ROM・音源'], ['cheats', 'チート'], ['settings', '設定']],
+
+    async list() {
+        await sorted;
+        await keepDisks();
+        const items = [], disks = (await store.all('disks')).sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+        const written = new Map();
+        for (const [id] of await store.keysOf('pages')) written.set(id, (written.get(id) || 0) + 1);
+        for (const [id, d] of disks) {
+            items.push({ group: 'disks', id, title: d.name, note: KINDS98[d.kind], size: d.base, meta: {},
+                read: async function* () { yield ['info', await store.get('disks', id)]; yield ['image', await store.get('images', id)]; } });
+            if (written.has(id)) items.push({ group: 'writes', id, title: d.name, size: written.get(id) * 4096, meta: {},
+                read: async function* () { yield ['size', (await store.get('disks', id)).size]; yield ['pages', (await store.all('pages', store.pageRange(id))).map(([[, p], v]) => [p, v])]; } });
+        }
+        const states = (await store.all('stateinfo')).map(([key, info]) => ({ group: 'states', id: JSON.stringify(key), title: `${info.title || 'ディスクなし'}　${stateSlot(typeof key === 'string' ? key : key[1])}`, note: time(info.time), shot: info.shot,
+            meta: { time: info.time, shot: info.shot }, read: async function* () { yield ['state', await store.get('states', key)]; yield ['info', info]; } }));
+        // The automatic ones last: the numbered ones get their own places back first.
+        const rank = (i) => (/"(auto|last)"\]?$/.test(i.id) ? 1 : 0);
+        items.push(...states.sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, 'ja', { numeric: true })));
+        for (const [key, f] of (await store.all('files')).filter(([, f]) => f.bytes)) {
+            items.push({ group: 'roms', id: key, title: f.name, note: f.kind === '98' ? '本体のROM' : f.text || 'MIDI音源', size: f.bytes.length, meta: {}, read: async function* () { yield ['file', f]; } });
+        }
+        for (const [key, c] of Object.entries(settings.cheats)) {
+            if (!c.on.length && !c.list.length) continue;
+            const name = Object.values(settings.games).find((g) => g.plain === key) || disks.map(([, d]) => d).filter((d) => plainTitle(d.name) === key).map((d) => ({ title: d.name }))[0];
+            items.push({ group: 'cheats', id: key, title: name ? name.title : key, note: `${c.on.length + c.list.length}個`, meta: {}, read: async function* () { yield ['cheats', c]; } });
+        }
+        if (localStorage.getItem('web98.settings')) for (const [id, title, names] of SETTINGS98) {
+            items.push({ group: 'settings', id, title, meta: {}, read: async function* () { yield ['settings', Object.fromEntries(names.filter((n) => settings[n] !== undefined).map((n) => [n, settings[n]]))]; } });
+        }
+        return items;
+    },
+    async look() {
+        const now = await this.list(), has = new Set(now.map((i) => `${i.group}:${i.id}`));
+        const times = new Set(now.filter((i) => i.group === 'states').map((i) => `${[slotKey(i.id)].flat()[0]}:${i.meta.time}`));
+        return { empty: !now.some((i) => ['disks', 'states', 'roms'].includes(i.group)), stateOf: (i) => {
+            if (i.group === 'states') return times.has(`${[slotKey(i.id)].flat()[0]}:${i.meta.time}`) ? 'same' : 'new';
+            if (!has.has(`${i.group}:${i.id}`)) return 'new';
+            return i.group === 'disks' || i.id.startsWith('midi/') ? 'same' : 'replace';
+        } };
+    },
+    async put(item, count) {
+        const got = {};
+        if (item.group === 'disks' && await store.get('disks', item.id)) return 'same';
+        if (item.group === 'writes' && !await store.get('disks', item.id)) return 'missing';
+        for await (const [name, value] of item.read()) got[name] = value;
+        if (item.group === 'disks') {
+            if (!KINDS98[got.info.kind] || !(got.image instanceof Blob) || typeof got.info.name !== 'string' || !/\.\w+$/.test(got.info.file)) throw new Error('disk');
+            await store.write([['disks', item.id, { ...got.info, size: got.info.base }], ['images', item.id, got.image]]);
+        } else if (item.group === 'writes') {
+            if (!(got.size > 0) || !got.pages.every(([p, v]) => Number.isInteger(p) && v instanceof Uint8Array)) throw new Error('pages');
+            const info = await store.get('disks', item.id);
+            await store.write([...(await inPages(item.id)).map((key) => ['pages', key]), ['disks', item.id, { ...info, size: got.size }], ...got.pages.map(([p, v]) => ['pages', [item.id, p], v])]);
+        } else if (item.group === 'states') {
+            if (got.state.version !== STATE_VERSION) throw new Error('state: other version');
+            const key = slotKey(item.id), old = typeof key === 'string', [g, slot] = old ? ['', key] : key;
+            const there = (await store.all('stateinfo')).filter(([k]) => (old ? typeof k === 'string' : k[0] === g));
+            if (there.some(([, info]) => info.time === got.info.time)) return 'same';
+            const numbers = SLOTS.map(([id]) => id).slice(1), taken = new Set(there.map(([k]) => (old ? k : k[1])));
+            // The automatic places change while playing, so what was there goes to a number.
+            const free = (/^(auto|last)$/.test(slot) ? numbers : [slot, ...numbers]).find((s) => !taken.has(s));
+            if (!free) return 'full';
+            const to = old ? free : [g, free];
+            await store.write([['states', to, got.state], ['stateinfo', to, got.info]]);
+            for (const d of got.state.disks) if (!await store.get('disks', d.id)) { count.later++; break; }
+        } else if (item.group === 'roms') {
+            if (!(got.file.bytes instanceof Uint8Array) || typeof got.file.name !== 'string' || !['98', 'mt32', 'sc55'].includes(got.file.kind)) throw new Error('rom');
+            await store.write([['files', item.id, got.file]]);
+        } else if (item.group === 'cheats') {
+            if (!Array.isArray(got.cheats.on) || !Array.isArray(got.cheats.list)) throw new Error('cheats');
+            settings.cheats = { ...settings.cheats, [item.id]: got.cheats };
+        } else {
+            const names = SETTINGS98.find(([id]) => id === item.id)[2];
+            for (const n of names) if (got.settings[n] !== undefined) settings[n] = n === 'games' || n === 'controls' ? { ...settings[n], ...got.settings[n] } : got.settings[n];
+        }
+        return 'done';
+    },
+    async restore(items, count, progress) {
+        if (items.some(anew)) { await keepDisks(); await autoSave(false); frozen = true; }
+        let n = 0;
+        try { for (const item of items) { count[await this.put(item, count)]++; progress(++n); } } finally {
+            if (frozen) localStorage.setItem('web98.settings', JSON.stringify(settings));
+        }
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    },
+    async finish(items, message) {
+        if (!items.some(anew)) return;
+        sessionStorage.setItem('web98.backup.note', message);
+        location.reload();
+        await new Promise(() => {});
+    },
+};
+/** What the page reads only when it is loaded. */
+const anew = (i) => i.group !== 'states' && i.group !== 'disks';
+let backupNote = sessionStorage.getItem('web98.backup.note') || '';
+sessionStorage.removeItem('web98.backup.note');
+const backup = backupPanel($('backup'), backupHost);
+
 look();
 volumes();
 setMidi({});
@@ -1807,5 +1919,6 @@ findGame().then(async () => {
     $('boot').textContent = 'ディスクを選んで始める';
 }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
+if (backupNote) openSheet('backup');
 wanted = new URLSearchParams(location.search).get('debug') || '';
 if (wanted) window.web98 = { controller, command, cheats, get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

@@ -4305,9 +4305,7 @@ body {
 .state-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
 .state-actions { display: flex; gap: 6px; flex: none; }
 .state-actions button { min-width: 48px; min-height: 40px; }
-.state-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.state-files button, #stateFileAgain { min-height: 44px; padding: 4px 14px; }
-#stateFileAgain:not([hidden]) { display: block; font-weight: 700; }
+.backup-open { min-height: 44px; padding: 4px 14px; margin: 4px 0; }
 /* コントローラーの設定 */
 .pad-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--ui-border); font-size: 14px; }
 .pad-row.hit { color: var(--ui-accent-text); background: var(--ui-accent); }
@@ -4331,13 +4329,13 @@ body {
 .cheat-bar b { flex: 1; font-size: 12px; white-space: nowrap; }
 .cheat-bar button { min-height: 44px; padding: 2px 9px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 
-#stateModal, #padModal, #cheatModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
+#stateModal, #padModal, #cheatModal, #backupModal { z-index: 1200; }   /* 画面下のソフトウェアキーボードより手前 */
 @media (max-width: 600px) {
-    :is(#stateModal, #padModal, #cheatModal) .modal-content { padding: 16px 12px; width: 96vw; }
+    :is(#stateModal, #padModal, #cheatModal, #backupModal) .modal-content { padding: 16px 12px; width: 96vw; }
     .state-row { gap: 8px; }
     .state-thumb { width: 56px; height: 35px; }
     .state-text { font-size: 0.72rem; }
-    .state-actions { gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 96px; }
+    .state-actions { gap: 4px; }
     .state-actions button { min-width: 44px; min-height: 44px; padding: 4px; }
 }
 

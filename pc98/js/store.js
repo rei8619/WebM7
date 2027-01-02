@@ -22,6 +22,7 @@ export async function all(store, range) {
     const [keys, values] = await Promise.all([done(s.getAllKeys(range)), done(s.getAll(range))]);
     return keys.map((key, i) => [key, values[i]]);
 }
+export async function keysOf(store, range) { return done((await open()).transaction(store).objectStore(store).getAllKeys(range)); }
 /** @param {[store: string, key: any, value?: any][]} list  no value: delete. All of it or nothing. */
 export async function write(list) {
     if (!list.length) return;

@@ -79,15 +79,21 @@
         <p class="hint">選んだフォルダーの場所を覚えます。中のファイルを押すと追加されます。</p>
         <div id="folder-list"></div>
       </div>
-      <div class="buttons"><button id="blank-disk">空のフロッピーを作る</button><button id="reset">本体をリセット</button></div>
+      <div class="buttons"><button id="blank-disk">空のフロッピーを作る</button><button id="reset">本体をリセット</button><button data-open="backup">バックアップ・復元</button></div>
     </div>
 
     <div data-page="states" hidden>
-      <div class="buttons"><button id="undo-load" hidden>ロードする前に戻る</button></div>
+      <div class="buttons"><button id="undo-load" hidden>ロードする前に戻る</button><button data-open="backup">バックアップ・復元</button></div>
       <label>ゲーム <select id="state-game"></select></label>
       <div id="state-list"></div>
       <p class="hint">セーブはゲームごとに別々です。画面の「セーブ」「ロード」は、今のゲームの「クイック」を使います。「ゲーム」で選ぶと、ほかのゲームのセーブもロードできます。</p>
       <p class="hint">セーブには、ディスクやHDDに書き込まれた内容も含まれます。ロードすると、その時点のディスクの内容に戻ります。</p>
+    </div>
+
+    <div data-page="backup" hidden>
+      <h2>バックアップ・復元</h2>
+      <p class="hint">セーブ、ディスク、ROM、チート、設定を1つのファイルに残します。全部まとめても、選んだものだけでも、残したり戻したりできます。</p>
+      <div id="backup"></div>
     </div>
 
     <div data-page="play" hidden>
@@ -224,7 +230,7 @@
         <li>ホーム画面に追加すると、アプリのように全画面で使えます。</li>
       </ol>
       <p>「チート」では、体力が減らないようにしたり、もらえるお金や経験値を何倍かにしたりできます。入・切は「操作」でパッドのボタンにも割り当てられます。</p>
-      <p>ゲーム内のセーブは自動で端末に残ります。Safariの履歴とWebサイトデータを消すと、入れたファイルとセーブも消えます。大事なディスクは「ディスク」の「書き出す」で保存してください。</p>
+      <p>ゲーム内のセーブは自動で端末に残ります。Safariの履歴とWebサイトデータを消すと、入れたファイルとセーブも消えます。大事なものは「セーブ」の「バックアップ・復元」でファイルに残してください。ディスクだけなら「ディスク」の「書き出す」でも保存できます。</p>
       <p>ゲーム、BIOS、音源のROMは入っていません。ご自分が持っているものだけを使ってください。</p>
       <h2>クレジット</h2>
       <p>これは <b>Neko Project II</b> をもとにした非公式の改造版です。原作者の方々とは関係がなく、不具合を原作者へ問い合わせないでください。</p>
