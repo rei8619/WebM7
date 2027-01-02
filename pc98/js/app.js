@@ -196,8 +196,12 @@ async function firstDisk() {
 }
 async function knownOpening() { const d = await firstDisk(); return d ? openingFor(d.name, d.sum) : 0; }
 let cdLess = false;             // started from a hard disk without a CD
+/** Switching on and putting a state back take a while, and each builds its machine: the later one waits, or its game is reset by the other. */
+let turns = Promise.resolve();
+const inTurn = (work) => { const done = turns.then(work); turns = done.catch(() => {}); return done; };
 /** Switch on with what is in the drives. */
-async function boot(help = false) {
+const boot = (help = false) => inTurn(() => bootNow(help));
+async function bootNow(help) {
     await findGame();
     await cdBios();
     const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
@@ -937,7 +941,8 @@ async function autoSave(soft) {
     autoAt = Date.now();
     try { await writeState('auto', !soft); } catch (e) { if (soft) failed('続きの記録を残せませんでした', e); } finally { autoRunning = false; }
 }
-async function putState(s) {
+const putState = (s) => inTurn(() => putStateNow(s));
+async function putStateNow(s) {
     if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
     const m = await machineFor(s.setup);
     played = undefined;
@@ -1627,11 +1632,21 @@ $('view-tap').onclick = () => {
     toast(`配置：${VIEWS[settings.view]}`, 1500);
 };
 change('smooth', (e) => { settings.smooth = e.checked; }, () => { look(); if (machine) paint(); });
+const BEFORE_CHANGE = '設定を変える前に戻る';
+/** The machine starts over with its new settings; the game can be had back as it was. */
+function bootChanged() {
+    if (!running) return;
+    // Some settings changed one after the other: back to the game, not to a machine that had just started
+    if (played !== undefined && !trouble && !(undo && undoText === BEFORE_CHANGE && Date.now() - since < 60000)) { undo = snapshot(); undoText = BEFORE_CHANGE; }
+    boot().then(() => { if (undo && undoText === BEFORE_CHANGE) toast(`新しい設定で起動し直しました。「セーブ」の「${BEFORE_CHANGE}」で続きに戻せます`, 5000); })
+        .catch((e) => failed('起動できませんでした', e));
+}
 const again = (o) => {
+    if (busy) { fillSettings(); return; }       // a state is being put back, with its own settings
     setOptions(o);
     fillSettings();
     showMachine();
-    if (running) boot().catch((e) => failed('起動できませんでした', e));
+    bootChanged();
 };
 $('preset').onchange = () => { const p = PRESETS.find(([id]) => id === $('preset').value); freeClock = false; if (p) again(p[2]); };
 $('emulator').onchange = () => again({ emulator: $('emulator').value });
@@ -1657,7 +1672,7 @@ $('game-reset').onclick = () => {
     game.known = false;
     freeClock = false;
     saveSettings(); fillSettings(); showMachine();
-    if (running) boot().catch((e) => failed('起動できませんでした', e));
+    bootChanged();
 };
 
 // ---- pads
