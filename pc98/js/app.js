@@ -14,6 +14,7 @@ import * as store from './store.js';
 import { backupPanel } from './backup_panel.js';
 import { Layouts } from './layout.js';
 import { LAYOUT98 } from './layout98.js';
+import { shelfState, mergeShelf, forget, shelfView, startOf } from './shelf.js';
 import { endLostFingers, keepInPlace } from './touchfix.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,11 +32,12 @@ const settings = {
 try { Object.assign(settings, JSON.parse(localStorage.getItem('web98.settings') || '{}')); } catch { /* new ones */ }
 // Settings from before the fifth small button: everything else stays as it was.
 if (settings.touch.buttons.s5 === undefined) settings.touch = { ...settings.touch, buttons: { ...settings.touch.buttons, s5: TOUCH_DEFAULTS.buttons.s5 } };
+settings.shelf = shelfState(settings.shelf);        // the list of disks: its order, groups and favourites (shelf.js)
 let frozen = false;          // a backup was put back: nothing may write over it until the page is loaded again
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 58;
+const VERSION = 59;
 
 // ---- messages
 
@@ -245,6 +247,7 @@ async function bootNow(help) {
     rewind.clear();
     setPaused(false);
     play();
+    notePlayed();
     if (opening && options.board !== 128 && !help) await showTrouble('このゲームの曲は、音源ボードが「AMD-98」の時だけ鳴ります。', [['AMD-98にして起動', { board: 128 }]]);
 }
 
@@ -357,10 +360,10 @@ async function cdBios() {
 }
 /** A game on a hard disk may need its CD as well: the one it had last time, or the one that the user picks. */
 async function cdFor(id) {
-    const { drives } = settings, cds = (await store.all('disks')).filter(([, d]) => d.kind === 'cd').sort(([, a], [, b]) => (b.added || 0) - (a.added || 0)).slice(0, 6);
+    const { drives } = settings, every = (await store.all('disks')).filter(([, d]) => d.kind === 'cd').sort(([, a], [, b]) => (b.added || 0) - (a.added || 0)), cds = every.slice(0, 6);
     if (drives.cd[0] || !cds.length) return;
     const before = settings.cds[id];
-    let cd = cds.some(([i]) => i === before) ? before : null;
+    let cd = every.some(([i]) => i === before) ? before : null;
     if (!cd && before !== '') {
         const n = await ask(`「${((await store.get('disks', id)) || { name: 'このハードディスク' }).name.replace(/\.\w+$/, '')}」はCDも使うゲームですか？ 使わないゲームなら「CDなしで起動」を選んでください。次からは聞きません。`, cds.map(([, d]) => `「${d.name.replace(/\.\w+$/, '')}」を入れて起動`), 'CDなしで起動');
         cd = n ? cds[n - 1][0] : '';
@@ -396,13 +399,15 @@ async function startDrives() {
     saveSettings();
     try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); }
 }
-/** Start this disk: the first of a game in drive 1, and the next one in drive 2. What was just put in by hand stays. */
-async function startDisk(kind, id) {
+/** Start this disk: the first of a game in drive 1, and the next one in drive 2. What was just put in by hand stays.
+ * `group`: what startOf() says of a game: { next, cd }, the disk for drive 2 and the CD. */
+async function startDisk(kind, id, group = null) {
     sound.start().catch(() => {});
     if (running && !trouble && !await ask('今のゲームを終わって、このディスクで起動しますか？')) return;
     const newCd = byHand.has('cd0') || chosen.has('cd0');
     takeChosen();
-    const { drives } = settings;
+    const { drives } = settings, cd = group && group.cd && !newCd ? group.cd.id : null;
+    if (cd && settings.cds[id] === undefined) settings.cds = { ...settings.cds, [id]: cd };
     if (kind === 'hdd') {
         const together = drives.hdd[0] === id;
         if (!together && !newCd) drives.cd = [null];     // the CD of the game from before
@@ -410,11 +415,13 @@ async function startDisk(kind, id) {
         drives.fdd = drives.fdd.map((v, i) => (together && byHand.has(`fdd${i}`) ? v : null));
         if (!drives.fdd[0]) await cdFor(id);
     } else if (byHand.has('fdd1') && drives.fdd[1] && drives.fdd[1] !== id) drives.fdd = [id, drives.fdd[1]];
+    else if (group) drives.fdd = [id, group.next ? group.next.id : null];
     else {
         const all = (await store.all('disks')).filter(([, d]) => d.kind === 'fdd').sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
         const plain = plainTitle(all.find(([i]) => i === id)[1].name), set = plain ? all.filter(([, d]) => plainTitle(d.name) === plain).map(([i]) => i) : [];
         drives.fdd = [id, set[set.indexOf(id) + 1] || (set.includes(drives.fdd[1]) && drives.fdd[1] !== id ? drives.fdd[1] : null)];
     }
+    if (kind === 'fdd' && cd) { drives.cd = [null]; await cdFor(id); }
     saveSettings();
     try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); }
 }
@@ -460,6 +467,11 @@ function play() {
     last = performance.now();
     owed = 0;
     requestAnimationFrame(loop);
+}
+/** For the order of the list of disks */
+function notePlayed() {
+    for (const id of Object.values(machine.slots).flat()) if (id) settings.shelf.played[id] = Date.now();
+    saveSettings();
 }
 let silent = false;             // the phone plays nothing of this page
 let waking = false;             // back from sleep: the game stands still until the sound is there
@@ -697,7 +709,7 @@ function wrap2dd(name, bytes) {
 async function addDiskFile(name, bytes, kind) {
     const id = await store.hash(bytes);
     const old = await store.get('disks', id);
-    if (old) return id;
+    if (old) { await store.write([['disks', id, { ...old, added: Date.now() }]]); return id; }      // to the top of the list
     await store.write([
         ['disks', id, { name, file: name, kind, size: bytes.length, base: bytes.length, added: Date.now() }],
         ['images', id, new Blob([bytes])],
@@ -708,7 +720,8 @@ const percent = (what) => { let last = -1; return (x) => { const n = Math.round(
 async function addCdFiles(cd) {
     const blob = new Blob(cd.parts.flatMap((p) => p.bytes));
     const id = await store.hashBlob(blob, percent('確認中'));
-    if (await store.get('disks', id)) return;
+    const old = await store.get('disks', id);
+    if (old) { await store.write([['disks', id, { ...old, added: Date.now() }]]); return; }
     const parts = cd.parts.map((p) => ({ name: p.name, size: p.bytes.reduce((n, b) => n + (b.size ?? b.length), 0) }));
     await store.write([['disks', id, { name: cd.name, file: cd.file, kind: 'cd', size: blob.size, base: blob.size, parts, added: Date.now() }], ['images', id, blob]]);
 }
@@ -772,6 +785,7 @@ async function addFiles(list) {
         }
     } catch (e) { failed('ファイルを追加できませんでした', e); return; } finally { busyWith(''); store.dropPieces().catch(() => {}); }
     const parts = [disks && `ディスク${disks}枚`, roms && `本体のROM${roms}個`, modules && `音源のROM${modules}個`].filter(Boolean);
+    if (disks) shelf.clear();
     if (parts.length) toast(`${parts.join('、')}を追加しました`);
     if (bad.length) toast(`読めないファイル：${bad.slice(0, 4).join('、')}${bad.length > 4 ? ` ほか${bad.length - 4}個` : ''}`, 7000);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -1128,6 +1142,7 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         noTrouble();
         setPaused(false);
         play();
+        notePlayed();
         if (settings.standAfter) stand('ready');
         closeSheet();
     } catch (e) {
@@ -1629,15 +1644,21 @@ async function showDisks() {
         if (chosen.size || !running) b.classList.add('primary');
         $('drives').append(b);
     }
-    list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+    const byId = new Map(list), now = Object.values(settings.drives).flat(), lastSave = new Map();
+    // When a game was played before this was noted: as its states say
+    for (const [key, info] of await store.all('stateinfo')) if (key[0].length > 1) lastSave.set(key[0], Math.max(info.time, lastSave.get(key[0]) || 0));
+    const mates = new Map(Object.entries(settings.cds).filter(([id, cd]) => cd && byId.has(id)).map(([id, cd]) => [cd, id]));
+    const items = list.map(([id, d]) => ({ id, name: d.name, kind: d.kind, size: d.size, added: d.added || 0, inside: now.includes(id), with: mates.get(id),
+        played: settings.shelf.played[id] || lastSave.get(setTitle(d.name)) || lastSave.get(id) || 0 }));
     const box = $('disk-list');
     $('pick-disks').hidden = !!picked || !list.length;
     $('pick-bar').hidden = !picked;
-    if (picked) { showPicking(box, list, changed); return; }
-    box.replaceChildren(...list.map(([id, d]) => {
+    if (picked) { shelf.flat(items, picked, (order) => showPicking(box, order.map(({ id }) => [id, byId.get(id)]), changed)); return; }
+    diskRow = ({ id }, tools) => {
+        const d = byId.get(id);
         const item = el('div', '', { className: 'item' });
         const p = el('p', d.name + ' ');
-        p.append(el('small', `${{ hdd: 'HDD', fdd: 'FD', cd: 'CD-ROM' }[d.kind]}・${bytesText(d.size)}${changed.has(id) ? '・書き込みあり' : ''}`));
+        p.append(el('small', `${{ hdd: 'HDD', fdd: 'FD', cd: 'CD-ROM' }[d.kind]}・${bytesText(d.size)}${changed.has(id) ? '・書き込みあり' : ''}${tools.when ? `・${tools.when}` : ''}`));
         const b = el('div', '', { className: 'buttons' });
         if (d.kind !== 'cd') b.append(button('▶ 起動', () => startDisk(d.kind, id)));
         for (let i = 0; i < (d.kind === 'cd' ? 1 : 2); i++) {
@@ -1661,12 +1682,20 @@ async function showDisks() {
                 if (!await ask(`「${d.name}」を端末から削除しますか？ このディスクを使うステートセーブも読めなくなります。`)) return;
                 await removeDisks([id]);
                 refresh();
-            }));
-        item.append(p, b, more);
+            }), ...tools.more);
+        const head = el('div', '', { className: 'shelf-head' });
+        head.append(p, ...(tools.star ? [tools.star] : []));
+        item.append(head, b, more);
         return item;
-    }));
-    if (!list.length) box.append(el('p', 'まだディスクがありません。', { className: 'hint' }));
+    };
+    shelf.show(items);
 }
+let diskRow = null;             // one disk of the list, as showDisks() knows them
+const shelf = shelfView({
+    bar: $('disk-bar'), box: $('disk-list'), button, refresh, size: bytesText, empty: 'まだディスクがありません。',
+    state: () => settings.shelf, save: saveSettings, row: (item, tools) => diskRow(item, tools),
+    start: (group) => { const s = startOf(group); return startDisk(s.main.kind, s.main.id, s); },
+});
 /** How many pages were written to each disk: id -> number. */
 async function writtenPages() {
     const n = new Map();
@@ -1684,6 +1713,7 @@ async function removeDisks(ids) {
     for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (gone.has(v) ? null : v));
     settings.games = Object.fromEntries(Object.entries(settings.games).filter(([id]) => !gone.has(id)));
     for (const id of ids) kept.delete(id);
+    forget(settings.shelf, ids);
     saveSettings();
 }
 
@@ -2154,6 +2184,7 @@ addEventListener('pagehide', () => { alive(false); if (running) { keepDisks(); a
 
 const KINDS98 = { fdd: 'フロッピー', hdd: 'ハードディスク', cd: 'CD-ROM' };
 const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て、画面の配置', ['touch', 'controller', 'rapid', 'pad', 'mousing', 'layouts']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
+    ['shelf', 'ディスク一覧の並べ方・お気に入り・まとまり', ['shelf', 'cds']],
     ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'stateOwn', 'view', 'kbdFull', 'kbdPage']]];
 const stateSlot = (slot) => (slot === 'auto' ? '自動（続きから）' : slot === 'last' ? '自動（前回の続き）' : (SLOTS.find(([id]) => id === slot) || [0, slot])[1]);
 const slotKey = (id) => JSON.parse(id);     // [game, slot], or a slot alone from before
@@ -2233,7 +2264,7 @@ const backupHost = {
             settings.cheats = { ...settings.cheats, [item.id]: got.cheats };
         } else {
             const names = SETTINGS98.find(([id]) => id === item.id)[2];
-            for (const n of names) if (got.settings[n] !== undefined) settings[n] = n === 'games' || n === 'controls' ? { ...settings[n], ...got.settings[n] } : got.settings[n];
+            for (const n of names) if (got.settings[n] !== undefined) settings[n] = n === 'shelf' ? mergeShelf(settings.shelf, got.settings.shelf) : n === 'games' || n === 'controls' || n === 'cds' ? { ...settings[n], ...got.settings[n] } : got.settings[n];
         }
         return 'done';
     },

@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="css/softkbd.css">
 <link rel="stylesheet" href="css/easykbd.css">
 <link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/shelf.css">
 </head>
 <body>
 
@@ -1372,8 +1373,10 @@
             <button type="button" id="diskPickDelete" hidden>削除</button>
             <button type="button" id="diskPickCancel" hidden>やめる</button>
         </div>
+        <div id="diskBar" hidden></div>
         <div id="diskList"></div>
-        <p class="md-fine">入れ替えは、遊んでいる途中でもそのまま効きます。選んだだけでは起動しません。Library に入れたものには、数の上限はありません。</p>
+        <p class="md-fine">「ゲームごとにまとめる」は、名前が似たものをまとめます。違っていたら「その他」で分けたり、ほかとまとめたりできます。名前、中身、セーブは変わりません。☆を押すと、いつも上に出ます。</p>
+        <p class="md-fine">「▶ 起動」は、1枚目を Drive 0、2枚目を Drive 1 に入れて始めます。Drive に入れるだけなら、遊んでいる途中でもそのまま入れ替わり、起動はしません。Library に入れたものには、数の上限はありません。</p>
     </div>
 </div>
 
@@ -1566,6 +1569,7 @@ import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIREC
          TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings, keepTouch } from './core/pads.js';
 import { Layouts } from './core/layout.js';
 import { LAYOUT_FM } from './core/layout_fm.js';
+import { shelfState, mergeShelf, forget, shelfView, startOf } from './core/shelf.js';
 import { endLostFingers, keepInPlace } from './core/touchfix.js';
 keepInPlace(endLostFingers());
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
@@ -2677,6 +2681,7 @@ async function recentRecord({ slotKind, fileName, size, slot, handle = null, dat
         if (libId != null) item.source.libId = libId;
         let newData;   // undefined = 触らない
         if (!fromHistory) {
+            item.added = item.lastUsed;     // ディスクの一覧の「追加が新しい順」
             if (handle) item.source.handle = handle;
             if (data && data.byteLength <= RECENT_MAX_DATA_BYTES) { newData = data; item.written = written; }
         }
@@ -5663,7 +5668,7 @@ async function listDiskItems() {
     for (const { id, name, kind, size, created, modified } of await libList()) {
         const used = recents.filter((it) => (it.source || {}).libId === id);
         const inside = ['drive0', 'drive1', 'tape'].filter((slot) => _libBindCache[slot] === id);
-        items.push({ key: `lib${id}`, libId: id, name, tape: kind !== 'd77', size: size || 0, inside,
+        items.push({ key: `lib${id}`, libId: id, name, tape: kind !== 'd77', size: size || 0, inside, added: created,
             at: used.reduce((t, it) => (it.lastUsed > t ? it.lastUsed : t), modified || ''), recents: used.map((it) => it.id),
             notes: ['Library', modified !== created && '取り込んだ後に変更あり'] });
     }
@@ -5673,7 +5678,7 @@ async function listDiskItems() {
         const tape = it.slotKind === 'tape';
         const inside = !tape ? recentDrives(it).map((d) => 'drive' + d)
             : fm7.cmt.loaded && _libBindCache.tape == null && tapeStatusEl.textContent.startsWith(it.fileName) ? ['tape'] : [];
-        items.push({ key: `rec${it.id}`, recent: it, name: it.label || it.fileName, tape, size: it.dataSize || 0, inside, at: it.lastUsed || '', recents: [it.id],
+        items.push({ key: `rec${it.id}`, recent: it, name: it.label || it.fileName, tape, size: it.dataSize || 0, inside, added: it.added || it.lastUsed, at: it.lastUsed || '', recents: [it.id],
             notes: [it.written ? '書き込みあり' : !tape && it.dataSize && it.written !== false && '書き込みの有無は不明', !it.dataSize && (src.handle ? '端末のファイル' : '名前だけ')] });
     }
     return items.sort((a, b) => b.at.localeCompare(a.at));
@@ -5703,8 +5708,12 @@ async function renderDiskPanel() {
         `使ったディスク ${kept(false)}個、テープ ${kept(true)}個（それぞれ${RECENT_MAX_ITEMS}個、中身は合わせて${libFormatSize(RECENT_MAX_DATA_BYTES)}まで。超えると古いものから消えます。残したいものは Library へ）`,
     ].filter(Boolean).join('。');
     for (const key of diskPicked || []) if (!items.some((i) => i.key === key && !i.inside.length)) diskPicked.delete(key);
-    document.getElementById('diskList').replaceChildren(...items.map((i) => {
-        const note = [i.tape ? 'テープ' : 'ディスク', libFormatSize(i.size), ...i.notes, i.inside.length && `${i.inside.map(slotText).join(' と ')} に入っています`].filter(Boolean).join('・');
+    if (!diskShelf) diskShelf = shelfState(await loadSetting('diskShelf'));
+    // 番号はバックアップから戻すと変わるので、お気に入りやまとまりは名前で覚える。同じ名前のものは一緒に扱う
+    const shelfItems = items.map((i) => ({ id: i.name, item: i, name: i.name, kind: i.tape ? 'tape' : 'fdd', size: i.size, inside: i.inside.length > 0,
+        added: Date.parse(i.added) || 0, played: Date.parse(i.recents.length ? i.at : '') || 0 }));
+    diskRowOf = ({ item: i }, tools) => {
+        const note = [i.tape ? 'テープ' : 'ディスク', libFormatSize(i.size), ...i.notes, i.inside.length && `${i.inside.map(slotText).join(' と ')} に入っています`, !diskPicked && tools.when].filter(Boolean).join('・');
         const text = diskEl('div', 'state-text', diskEl('strong', '', i.name), diskEl('span', '', note));
         if (diskPicked) {
             const tick = document.createElement('input');
@@ -5712,11 +5721,42 @@ async function renderDiskPanel() {
             tick.addEventListener('change', () => { if (tick.checked) diskPicked.add(i.key); else diskPicked.delete(i.key); diskPickSum(); });
             return diskEl('label', 'state-row', tick, text);
         }
-        return diskEl('div', 'state-row disk-row', text, diskEl('div', 'state-actions',
-            ...(i.tape ? ['tape'] : ['drive0', 'drive1']).map((slot) => diskButton(slotText(slot), () => insertItem(i, slot), `${i.name} を ${slotText(slot)} に入れる`))));
-    }));
-    if (!items.length) document.getElementById('diskList').textContent = 'まだありません。上の「ファイル」から選んでください。';
+        const more = diskEl('div', 'state-actions shelf-more', ...tools.more);
+        more.hidden = true;
+        return diskEl('div', 'state-row disk-row', diskEl('div', 'shelf-head', text, ...(tools.star ? [tools.star] : [])), diskEl('div', 'state-actions',
+            ...(i.tape ? [] : [diskButton('▶ 起動', () => startItems(i), `${i.name} で起動`)]),
+            ...(i.tape ? ['tape'] : ['drive0', 'drive1']).map((slot) => diskButton(slotText(slot), () => insertItem(i, slot), `${i.name} を ${slotText(slot)} に入れる`)),
+            ...(tools.more.length ? [diskButton('その他', () => { more.hidden = !more.hidden; }, `${i.name}：その他`)] : [])), more);
+    };
+    if (diskPicked) {
+        const keep = new Set(shelfItems.filter(({ item }) => diskPicked.has(item.key)).map(({ id }) => id));
+        diskShelfView.flat(shelfItems, keep, (order) => document.getElementById('diskList').replaceChildren(...order.map((i) => diskRowOf(i, {}))));
+    } else diskShelfView.show(shelfItems);
     diskPickSum();
+}
+let diskShelf = null;           // 並べ方、お気に入り、まとまり（core/shelf.js）
+let diskRowOf = null;           // 一覧の 1 行。renderDiskPanel() が作る
+const diskShelfView = shelfView({
+    bar: document.getElementById('diskBar'), box: document.getElementById('diskList'), button: diskButton, size: libFormatSize,
+    empty: 'まだありません。上の「ファイル」から選んでください。',
+    state: () => diskShelf, save: () => { saveSetting('diskShelf', diskShelf); }, refresh: () => { renderDiskPanel().catch(console.error); },
+    row: (item, tools) => diskRowOf(item, tools),
+    start: (group) => { const { main, next } = startOf(group); return startItems(main.item, next && next.item, group.items.map(({ item }) => item.key)); },
+});
+/** Drive 0 に first、Drive 1 に second を入れて始める。Drive 1 にほかのゲームのものがあれば取り出す。 */
+async function startItems(first, second = null, family = [first.key]) {
+    if (emuState !== 'stopped' && !confirm(`今のゲームを終わって、「${first.name}」で起動しますか？`)) return;
+    await keepAllDiskWrites();
+    const there = (slot) => diskItems.find((i) => i.inside.includes(slot));
+    const old = there('drive1'), stays = old && (second ? old.key === second.key : old.key !== first.key && family.includes(old.key));
+    if (!stays && slotsInUse().some(([slot]) => slot === 'drive1') && !await ejectDrive(1)) return;
+    for (const [item, slot] of [[first, 'drive0'], [second, 'drive1']]) {
+        if (!item || item.inside.includes(slot)) continue;
+        await insertItem(item, slot);
+        const now = (await listDiskItems()).find((i) => i.key === item.key);
+        if (!now || !now.inside.includes(slot)) { await renderDiskPanel(); return; }        // 理由は insertItem() が出している
+    }
+    document.getElementById('diskBoot').click();
 }
 let diskRedraw = 0;
 /** ドライブ、履歴、Library のどれかが変わった。画面を開いていれば書き直す。 */
@@ -5764,6 +5804,9 @@ async function deletePicked() {
         if (i.libId != null) await libDelete(i.libId);
         for (const id of i.recents) await recentDelete(id);
     }
+    const left = new Set((await listDiskItems()).map((i) => i.name));
+    forget(diskShelf, chosen.map((i) => i.name).filter((name) => !left.has(name)));
+    saveSetting('diskShelf', diskShelf);
     diskPicked = null;
     diskMsgEl.textContent = `${chosen.length}個を削除しました。`;
     await renderLibrary();
@@ -5798,6 +5841,7 @@ function sameData(a, b) {
 const BACKUP_SETTINGS = [
     ['pads', 'パッドとコントローラーの割り当て、画面の配置', /^(controllerPad|touchPad)(:|$)|^pad(Rapid|GamesOff)$|^waitPress$/, /^webm7\.ui\.(pad|layouts)$/],
     ['keys', 'キーボードの割り当て', /^(arrowKeysNumericPad|romaji)$/, /^(webm7\.(keymap\.|ui\.(vkbd|kbd))|fm7_breakkey$)/],
+    ['shelf', 'ディスク一覧の並べ方・お気に入り・まとまり', /^diskShelf$/, /^$/],
     ['other', '機種・画面・速度・音など', /^(machineType|startupSystem|mouseMode|kanjiCard|fmCard|speed|romSlotSource|sectionState|uiSkins|screenRotation|scaleMode|stateOwn)$/,
         /^webm7\.ui\.view$|^fm7_(volume|muted|drive_noise_enabled|drive_noise_volume|fast_read_mode)$/],
 ];
@@ -5929,7 +5973,7 @@ const backupHost = {
         } else {
             const [, , inDb, inLocal] = BACKUP_SETTINGS.find(([id]) => id === item.id);
             for await (const [[where, key], value] of item.read()) {
-                if (where === 'db' && inDb.test(key)) await dbWrite(STORE_SETTINGS, key, value);
+                if (where === 'db' && inDb.test(key)) await dbWrite(STORE_SETTINGS, key, key === 'diskShelf' ? mergeShelf(await loadSetting(key), value) : value);
                 else if (where === 'local' && inLocal.test(key)) localStorage.setItem(key, value);
             }
         }

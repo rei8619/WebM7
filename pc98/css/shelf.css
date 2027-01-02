@@ -1,0 +1,25 @@
+/* The list of disks (shelf.js): its bar, and the games. css/shelf.css and pc98/css/shelf.css are copies. */
+.shelf-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.shelf-bar[hidden], .shelf-bar [hidden], .shelf-more[hidden] { display: none !important; }
+.shelf-bar input[type=search], .shelf-bar select, select.shelf-join { box-sizing: border-box; min-height: 44px; min-width: 0; margin: 0; padding: 6px 10px; border: 1px solid #8886; border-radius: 8px; background: #8882; color: inherit; font: inherit; font-size: 16px; }
+.shelf-bar input[type=search] { flex: 1 1 130px; width: 130px; }
+.shelf-bar select { flex: 1 1 150px; max-width: none !important; }
+.shelf-bar option, .shelf-join option { background: #22252b; color: #eee; }
+.shelf-bar .shelf-together { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 44px; }
+.shelf-together input { width: 22px; height: 22px; flex: none; }
+.shelf-head { display: flex; align-items: flex-start; gap: 8px; }
+.shelf-head > :first-child { flex: 1; min-width: 0; }
+.shelf-group .shelf-head .shelf-title { display: block; min-height: 44px; margin: 0; padding: 2px 0 6px; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.shelf-title span { display: block; font-weight: 600; } .shelf-title small, .shelf-main { display: block; opacity: .7; font-size: 12px; }
+button.shelf-star.shelf-star { flex: none; width: 44px; min-width: 44px; min-height: 44px; margin: -6px 0 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-size: 22px; line-height: 1; opacity: .6; }
+button.shelf-star.faved { color: #d9a441; opacity: 1; }
+.shelf-more { margin-top: 8px !important; }
+select.shelf-join { flex: 1 1 100%; width: 100%; max-width: 100% !important; }
+.shelf-main { margin-top: 6px; overflow-wrap: anywhere; }
+.shelf-inner { margin: 10px 0 0 6px; padding-left: 12px; border-left: 2px solid #d9a441; }
+/* In the window of the FM version */
+#diskModal .disk-row { flex-wrap: wrap; } #diskModal .disk-row > .shelf-head, #diskModal .disk-row > .shelf-more { flex: 1 1 100%; flex-wrap: nowrap; }
+#diskModal .disk-row > .shelf-more { flex-wrap: wrap; margin: 0 !important; }
+#diskModal .shelf-group { padding: 8px 0; border-bottom: 1px solid var(--ui-border); }
+#diskModal .shelf-group > .buttons { display: flex; flex-wrap: wrap; gap: 8px; } #diskModal .shelf-group > .buttons button { min-height: 44px; padding: 4px 16px; }
+#diskModal .shelf-head .state-text { flex: 1; } #diskModal .shelf-inner > :last-child { border-bottom: 0; }

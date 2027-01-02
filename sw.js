@@ -6,7 +6,7 @@
 //   サブパス公開でも独自ドメインのルート公開でも同じく動く。
 //   オフライン起動に必要な資源をキャッシュし、取得できないときはキャッシュで応答する。
 // =============================================================================
-const CACHE = 'webm7-20270103013000';
+const CACHE = 'webm7-20270103020000';
 
 // 同じオリジンに複数の WebM7 が置かれても衝突しないよう、配置先ごとにキャッシュを管理する。
 const CACHE_PREFIX = 'webm7-';
@@ -22,6 +22,7 @@ const SHELL = [
   './css/softkbd.css',
   './css/easykbd.css',
   './css/layout.css',
+  './css/shelf.css',
   // エンジン (core/)
   './core/index.js',
   './core/fm7.js',
@@ -50,6 +51,7 @@ const SHELL = [
   './core/softkbd.js',
   './core/easykbd.js',
   './core/layout.js',
+  './core/shelf.js',
   './core/touchfix.js',
   './core/layout_fm.js',
   './core/debug.js',

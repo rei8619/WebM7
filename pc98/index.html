@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/easykbd.css">
 <link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/shelf.css">
 </head>
 <body>
 <main id="app">
@@ -76,7 +77,9 @@
       <p id="now" class="hint"></p>
       <p id="disk-storage" class="hint"></p>
       <button class="wide" id="pick-disks" hidden>使わないものを選んで削除</button>
+      <div id="disk-bar" hidden></div>
       <div id="disk-list"></div>
+      <p class="hint">「ゲームごとにまとめる」は、名前が似たディスクと、一緒に使うCDをまとめます。違っていたら「その他」で分けたり、ほかとまとめたりできます。ディスクの名前、中身、セーブは変わりません。☆を押すと、いつも上に出ます。</p>
       <div id="pick-bar" hidden><p id="pick-sum"></p><div class="buttons"><button id="pick-cancel">やめる</button><button id="pick-delete">削除</button></div></div>
       <div id="folder" hidden>
         <h2>フォルダー</h2>
