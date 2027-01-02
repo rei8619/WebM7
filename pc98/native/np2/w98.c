@@ -25,6 +25,7 @@
 #include "sound/beep.h"
 #include "sound/tms3631.h"
 #include "sound/pcm86.h"
+#include "mpu98ii.h"
 #include "scrndraw.h"
 #include "palettes.h"
 #include "s98.h"
@@ -201,6 +202,43 @@ API void w98_wait(UINT32 hold, UINT32 usual) {
 	w98_hold = hold;
 	iocore_setbusclock(clock ? clock : 1);
 }
+/* The FM engine of the machine that runs: take a state and put it back after it. */
+API void w98_engine(int on) {
+	opna_engine((UINT8)(on ? 1 : 0));
+}
+/* Another clock for the machine that runs, on the same base: what waits for a time still comes at that time. */
+API void w98_clock(UINT32 multiple) {
+	const UINT32 old = pccore.multiple;
+	UINT32 now, past;
+	UINT i;
+	np2cfg.multiple = multiple;
+	if ((!multiple) || (!old) || (multiple == old)) return;
+	sound_sync();
+	now = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
+	past = (now << 6) - g_pcm86.nLastClock;
+	pccore.multiple = multiple;
+	pccore.realclock = pccore.baseclock * multiple;
+#define SCALED(v) ((SINT32)(((SINT64)(v) * (SINT32)multiple) / (SINT32)old))
+	for (i = 0; i < g_nevent.readyevents; i++) {
+		NEVENTITEM item = &g_nevent.item[g_nevent.level[i]];
+		if (item->clock > 0) item->clock = max(SCALED(item->clock), 1);
+	}
+	CPU_BASECLOCK = SCALED(CPU_BASECLOCK);
+	CPU_REMCLOCK = SCALED(CPU_REMCLOCK);
+	now = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
+	g_pcm86.nStepClock = g_pcm86.nStepClock / old * multiple;
+	g_pcm86.nLastClock = (now << 6) - (UINT32)(((UINT64)past * multiple) / old);
+	sound_changeclock();
+	beep_changeclock();
+	mpu98.xferclock = pccore.realclock / 3125;
+	mpu98.stepclock = SCALED(mpu98.stepclock);
+	keybrd.xferclock = pccore.realclock / 1920;
+	mouseif.intrclock = pccore.realclock / 120;
+	mouseif.moveclock = pccore.realclock / 56400;
+	gdc_updateclock();
+}
+#include "w98adapt.h"
+
 enum { T_STR, T_BYTES, T_U8, T_U16, T_U32, T_BOOL };
 static const struct { const char *name; int type; void *at; int size; } s_settings[] = {
 	{"fontfile", T_STR, np2cfg.fontfile, sizeof(np2cfg.fontfile)},

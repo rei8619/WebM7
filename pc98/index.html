@@ -84,9 +84,11 @@
     </div>
 
     <div data-page="states" hidden>
-      <div class="buttons"><button id="undo-load" hidden>ロードする前に戻る</button><button data-open="backup">バックアップ・復元</button></div>
+      <label>ロードする時の設定 <select id="state-own"><option value="now">今の設定</option><option value="own">セーブした時の設定</option></select></label>
+      <div class="buttons"><button id="load-own" hidden>セーブした時の設定でロードし直す</button><button id="undo-load" hidden>ロードする前に戻る</button><button data-open="backup">バックアップ・復元</button></div>
       <label>ゲーム <select id="state-game"></select></label>
       <div id="state-list"></div>
+      <p class="hint">「今の設定」でロードすると、CPU、クロック、メモリ、音源ボード、BIOS、サウンドエンジンなどを今の設定に替えて、続きを動かします。ゲームによっては止まります。その時は「セーブした時の設定でロードし直す」を押してください。元のセーブは変わりません。GDCは次の起動から効きます。</p>
       <p class="hint">セーブはゲームごとに別々です。画面の「セーブ」「ロード」は、今のゲームの「クイック」を使います。「ゲーム」で選ぶと、ほかのゲームのセーブもロードできます。</p>
       <p class="hint">セーブには、ディスクやHDDに書き込まれた内容も含まれます。ロードすると、その時点のディスクの内容に戻ります。</p>
     </div>

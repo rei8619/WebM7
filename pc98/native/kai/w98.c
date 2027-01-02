@@ -32,6 +32,7 @@
 #include "sound/beep.h"
 #include "sound/tms3631.h"
 #include "sound/pcm86.h"
+#include "cbus/mpu98ii.h"
 #include "sound/cs4231.h"
 #if defined(SUPPORT_SOUND_SB16)
 #include "sound/ct1741.h"
@@ -224,6 +225,31 @@ API void w98_wait(UINT32 hold, UINT32 usual) {
 	w98_hold = hold;
 	iocore_setbusclock(clock ? clock : 1);
 }
+/* The FM engine of the machine that runs: take a state and put it back after it. */
+API void w98_engine(int on) {
+	opna_engine((UINT8)(on ? 1 : 0));
+	np2cfg.usefmgen = on ? 1 : 0;
+}
+/* Another clock for the machine that runs, on the same base: what waits for a time still comes at that time. */
+API void w98_clock(UINT32 multiple) {
+	const UINT32 old = pccore.multiple;
+
+	np2cfg.multiple = multiple;
+	if ((!multiple) || (!old) || (multiple == old)) return;
+	sound_sync();
+	pccore.multiple = pccore.maxmultiple = multiple;
+	pccore.realclock = pccore.baseclock * multiple;
+	pcm86_changeclock(old);
+	nevent_changeclock(old, multiple);
+	sound_changeclock();
+	beep_changeclock();
+	mpu98ii_changeclock();
+	keyboard_changeclock();
+	mouseif_changeclock();
+	gdc_updateclock();
+}
+#include "w98adapt.h"
+
 enum { T_STR, T_BYTES, T_U8, T_U16, T_U32, T_BOOL };
 static const struct { const char *name; int type; void *at; int size; } s_settings[] = {
 	{"fontfile", T_STR, np2cfg.fontfile, sizeof(np2cfg.fontfile)},

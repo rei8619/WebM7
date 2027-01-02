@@ -377,6 +377,22 @@ export class Machine {
         for (const code of state.keys) mod._w98_key_break(code);
         for (const id of [...this.disks.keys()]) this._forget(id);
     }
+    /**
+     * Go on from a state that a machine with other settings made. This one was made with the settings `to`;
+     * `parts`: see partsChanged() in config.js. A game may stop: it does not expect another machine.
+     */
+    adopt(state, from, to, parts) {
+        const { mod } = this;
+        mod._w98_keep();
+        mod._w98_engine(from.USEFMGEN ? 1 : 0);     // a state has the data of its own engine
+        this.load(state);
+        mod._w98_adapt(parts);
+        mod._w98_engine(to.USEFMGEN ? 1 : 0);
+        mod._w98_clock(to.clk_mult);
+        this.config = { ...this.config, clk_base: to.clk_base, clk_mult: to.clk_mult, clk_hold: to.clk_hold };
+        this.load(this.save());                     // binds the ports and the sound of what is there now
+        mod._w98_volumes();
+    }
 }
 
 /** A row of recent states that share the pages that did not change. */

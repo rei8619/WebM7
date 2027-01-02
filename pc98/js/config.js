@@ -1,6 +1,6 @@
 // What the machine is made of: CPU, clock, sound boards, and which emulator can do it.
 
-import { soundConfig } from './soundset.js';
+import { soundConfig, BOARDS_WITH } from './soundset.js';
 
 /** id (SNDboard), name, only in Neko Project II kai */
 export const BOARDS = [
@@ -107,6 +107,49 @@ export function configOf(s, files = []) {
     if (isIa32(s.cpu)) [c.cpu_fami, c.cpu_mode, c.cpu_step, c.cpu_feat] = IA32[s.cpu];
     if (core === 'np21kai') { c.cpu_f_ex = 0; c.ide_type = [1, 1, 2, 0]; }
     return c;
+}
+
+// ---- a state on a machine with other settings
+
+/** The same clock on the base that a state has: its timers count from that one. */
+export function clockOn(base, mhz) {
+    const usual = clockOf(mhz), line = Math.round(mhz * 1e6 / base);
+    if (usual.clk_base === base) return usual;
+    if (line && Math.abs(base * line / (mhz * 1e6) - 1) < 0.02) return { clk_base: base, clk_mult: line, clk_hold: 0 };
+    const n = Math.ceil(mhz * 1e6 / base);
+    return { clk_base: base, clk_mult: n, clk_hold: Math.max(0, Math.min(65535, Math.round((1 - mhz * 1e6 / (base * n)) * 65536))) };
+}
+/** What decides which program it is: a state fits only the program that made it. */
+const OF_PROGRAM = [['emulator', 'エミュレーター'], ['cpu', 'CPU'], ['board', '音源ボード'], ['mhz', 'クロック']];
+/**
+ * The settings of now for a state: { options, setup, back }. As few as possible go back to the value of
+ * the state, so that its program runs it; `back` names those.
+ */
+export function settingsForState(saved, from, now, files) {
+    const old = { ...MACHINE_DEFAULTS, ...saved }, sets = Array.from({ length: 1 << OF_PROGRAM.length }, (_, n) => OF_PROGRAM.filter((_, i) => n >> i & 1));
+    for (const set of sets.sort((a, b) => a.length - b.length)) {
+        const options = { ...MACHINE_DEFAULTS, ...now };
+        for (const [key] of set) options[key] = old[key];
+        if (set.some(([key]) => key === 'board')) options.sound = old.sound;
+        const setup = { ...configOf(options, files) };
+        if (setup.core !== from.core) continue;
+        Object.assign(setup, clockOn(from.clk_base, options.mhz));
+        if (from.core === 'np2' && setup.clk_mult > 32) continue;
+        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label) };
+    }
+    return { options: old, setup: from, back: ['本体'] };
+}
+const extra = (c) => (c.DIPswtch[2] & 0x80 ? 0 : c.ExMemory);      // a V30 has no more than 640 KB
+/** Which parts of the machine are others: bits for w98_adapt() (native/include/w98adapt.h) */
+export function partsChanged(from, to) {
+    const other = (...keys) => keys.some((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k]));
+    const both = (bit, opt, ...kinds) => (kinds.some((k) => BOARDS_WITH[k].includes(from.SNDboard)) && kinds.some((k) => BOARDS_WITH[k].includes(to.SNDboard))
+        && !other(...Object.keys({ ...from, ...to }).filter((k) => opt.test(k))) ? bit : 0);
+    return (other('noBios') ? 1 : 0)
+        | (other('SNDboard', 'SNDnoROM', ...Object.keys({ ...from, ...to }).filter((k) => /^opt(26|86|SP|118|wss|sb16)/.test(k))) ? 2 : 0)
+        | (other('cpu_fami', 'cpu_mode', 'cpu_step', 'cpu_feat') || (from.DIPswtch[2] ^ to.DIPswtch[2]) & 0x80 ? 4 : 0)
+        | (extra(from) !== extra(to) ? 8 : 0) | (other('optMPU98', 'USEMPU98') ? 16 : 0) | (other('DIPswtch', 'MEMswtch') ? 32 : 0)
+        | (other('SNDboard') ? both(64, /^opt86/, '86') | both(128, /^opt(118|wss)/, '118', 'wss') | both(256, /^optsb16/, 'sb16') : 0);
 }
 
 // ---- the first tune

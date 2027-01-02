@@ -664,7 +664,7 @@ index 9b7d2e6..3be00a8 100755
  
  	restore(opl3);
 diff --git a/sound/opna.c b/sound/opna.c
-index 976688d..ef205c1 100755
+index 976688d..51a5cb9 100755
 --- a/sound/opna.c
 +++ b/sound/opna.c
 @@ -26,7 +26,8 @@ static void writeExtendedRegister(POPNA opna, UINT nAddress, REG8 cData);
@@ -724,7 +724,37 @@ index 976688d..ef205c1 100755
  /**
   * Initialize instance
   * @param[in] opna The instance
-@@ -118,15 +132,16 @@ void opna_reset(POPNA opna, REG8 cCaps)
+@@ -105,6 +119,29 @@ void opna_destruct(POPNA opna)
+ #endif	/* SUPPORT_FMGEN */
+ }
+ 
++/* web98: change the engine while the machine runs. The registers are kept; the caller saves and loads a state, which binds all again. */
++void opna_engine(UINT8 on)
++{
++#if defined(SUPPORT_FMGEN)
++	UINT i;
++
++	for (i = 0; i < NELEMENTS(g_opna); i++)
++	{
++		POPNA opna = &g_opna[i];
++		if (opna->fmgen) OPNA_Destruct(opna->fmgen);
++		opna->fmgen = NULL;
++		if (on)
++		{
++			opna->fmgen = OPNA_Construct();
++			opnalist_push(opna);
++			OPNA_Init(opna->fmgen, OPNA_CLOCK*2, np2cfg.samplingrate, false, "");
++			OPNA_Reset(opna->fmgen);
++		}
++	}
++	enable_fmgen = on;
++#endif	/* SUPPORT_FMGEN */
++}
++
+ /**
+  * Reset
+  * @param[in] opna The instance
+@@ -118,15 +155,16 @@ void opna_reset(POPNA opna, REG8 cCaps)
  	OEMCHAR	path[MAX_PATH];
  
  	if(enable_fmgen) {
@@ -746,7 +776,7 @@ index 976688d..ef205c1 100755
  	}
  #endif	/* SUPPORT_FMGEN */
  
-@@ -318,6 +333,10 @@ void opna_bind(POPNA opna)
+@@ -318,6 +356,10 @@ void opna_bind(POPNA opna)
  {
  	const UINT8 cCaps = opna->s.cCaps;
  
@@ -757,7 +787,7 @@ index 976688d..ef205c1 100755
  	keydisp_bindopna(opna->s.reg, (cCaps & OPNA_HAS_EXTENDEDFM) ? 6 : 3, 3993600);
  	if (cCaps & OPNA_HAS_PSG)
  	{
-@@ -398,6 +417,33 @@ REG8 opna_readExtendedStatus(POPNA opna)
+@@ -398,6 +440,33 @@ REG8 opna_readExtendedStatus(POPNA opna)
  	return ret;
  }
  
@@ -791,7 +821,7 @@ index 976688d..ef205c1 100755
  /**
   * Writes register
   * @param[in] opna The instance
-@@ -413,6 +459,30 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -413,6 +482,30 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  		S98_put(NORMAL2608, nAddress, cData);
  	}
  
@@ -822,7 +852,7 @@ index 976688d..ef205c1 100755
  	writeRegister(opna, nAddress, cData);
  #if defined(SUPPORT_FMGEN)
  	if(enable_fmgen) {
-@@ -421,6 +491,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -421,6 +514,8 @@ void opna_writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  #endif	/* SUPPORT_FMGEN */
  }
  
@@ -831,7 +861,7 @@ index 976688d..ef205c1 100755
  /**
   * Writes register (Inner)
   * @param[in] opna The instance
-@@ -461,6 +533,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
+@@ -461,6 +556,9 @@ static void writeRegister(POPNA opna, UINT nAddress, REG8 cData)
  	{
  		if (nAddress == 0x28)
  		{
@@ -841,7 +871,7 @@ index 976688d..ef205c1 100755
  			cChannel = cData & 0x0f;
  			if (cChannel < 8)
  			{
-@@ -655,7 +730,6 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+@@ -655,7 +753,6 @@ int opna_sfsave(PCOPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_write(sfh, &opna->s, sizeof(opna->s));
  #if defined(SUPPORT_FMGEN)
@@ -849,7 +879,7 @@ index 976688d..ef205c1 100755
  	if(enable_fmgen) {
  		void* buf;
  
-@@ -684,7 +758,7 @@ int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
+@@ -684,7 +781,7 @@ int opna_sfload(POPNA opna, STFLAGH sfh, const SFENTRY *tbl)
  {
  	int ret = statflag_read(sfh, &opna->s, sizeof(opna->s));
  #if defined(SUPPORT_FMGEN)
@@ -858,6 +888,18 @@ index 976688d..ef205c1 100755
  		if(enable_fmgen) {
  			OEMCHAR	path[MAX_PATH];
  			void* buf;
+diff --git a/sound/opna.h b/sound/opna.h
+index 6939902..8d7d92a 100755
+--- a/sound/opna.h
++++ b/sound/opna.h
+@@ -78,6 +78,7 @@ extern "C"
+ 
+ void opna_construct(POPNA opna);
+ void opna_destruct(POPNA opna);
++void opna_engine(UINT8 on);
+ void opna_reset(POPNA opna, REG8 cCaps);
+ void opna_bind(POPNA opna);
+ 
 diff --git a/sound/pcm86c.c b/sound/pcm86c.c
 index 2c7de4f..9de65de 100755
 --- a/sound/pcm86c.c

@@ -3,7 +3,7 @@ import { Machine, Rewind, STATE_VERSION } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
-import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
+import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum, settingsForState, partsChanged } from './config.js';
 import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
 import { BIG, readerOf } from './bigfile.js';
@@ -941,16 +941,20 @@ async function autoSave(soft) {
     autoAt = Date.now();
     try { await writeState('auto', !soft); } catch (e) { if (soft) failed('続きの記録を残せませんでした', e); } finally { autoRunning = false; }
 }
-const putState = (s) => inTurn(() => putStateNow(s));
-async function putStateNow(s) {
+/** own: with the settings that it was saved with. Else with those of now, as far as its program can. Returns what went back and if the machine is another. */
+const putState = (s, own = true) => inTurn(() => putStateNow(s, own));
+async function putStateNow(s, own) {
     if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
-    const m = await machineFor(s.setup);
+    const now = own ? null : optionsNow(s.game), files = now && (await Promise.all(s.disks.map((d) => store.get('disks', d.id)))).filter(Boolean).map((d) => d.file);
+    const use = now ? settingsForState(s.options, s.setup, now, files) : { options: s.options, setup: s.setup, back: [] };
+    const parts = partsChanged(s.setup, use.setup), other = parts || ['clk_mult', 'clk_hold', 'USEFMGEN'].some((k) => (s.setup[k] || 0) !== (use.setup[k] || 0));
+    const m = await machineFor(use.setup);
     played = undefined;
     for (const d of s.disks) await loadDisk(m, d.id, d.pages, d.size);
     keys.releaseAll();
     sound.hushModule();
     setupMenu(null);
-    m.load(s);
+    if (other) m.adopt(s, s.setup, use.setup, parts); else m.load(s);
     sound.midi.put(s.midi);
     sound.restoreModule();
     settings.drives = { fdd: [...m.slots.fdd], hdd: [...m.slots.hdd], cd: [...m.slots.cd] };
@@ -958,8 +962,7 @@ async function putStateNow(s) {
     played = game;
     playedBefore = stateGame(game);
     since = 0;
-    // what is not part of the machine stays as it is chosen now
-    options = { ...MACHINE_DEFAULTS, ...s.options, quickload: options.quickload, opening: options.opening, mix: options.mix };
+    options = { ...MACHINE_DEFAULTS, ...use.options };
     applyMix();
     await gameCheats(s.cheating !== false);
     saveSettings();
@@ -967,8 +970,16 @@ async function putStateNow(s) {
     diskChanged();
     noTrouble();
     draw();
+    return { back: use.back, other };
 }
-async function loadState(key, label) {
+/** The settings chosen for the game of a state: those of now, or what was kept for it. */
+function optionsNow(g) {
+    if (stateGame(g) === stateGame(nowPlayed())) return options;
+    const own = g && (settings.games[g.id] || Object.values(settings.games).find((x) => g.plain && x.plain === g.plain));
+    return own ? own.machine : null;
+}
+let loadedOther = null;             // { key, label } of a state that was loaded with other settings than its own
+async function loadState(key, label, own = !!settings.stateOwn) {
     if (busy) return;
     sound.start().catch(() => {});
     try {
@@ -976,10 +987,23 @@ async function loadState(key, label) {
         if (!s) { toast(`${label}はまだ空です`); return; }
         busyWith('ロード中…');
         const before = machine && running && played !== undefined ? snapshot() : null;
-        await putState({ ...s, main: await store.unpack(s.main) });
+        // With other settings the game may stop, and the automatic save would be all that is left of it
+        if (!own && key[1] === 'auto') await store.write([['states', [key[0], 'last'], s], ['stateinfo', [key[0], 'last'], await store.get('stateinfo', key)]]);
+        const whole = { ...s, main: await store.unpack(s.main) };
+        let done;
+        try { done = await putState(whole, own); } catch (e) {
+            if (own) throw e;
+            console.error(e);
+            done = await putState(whole);
+            done.back = ['本体の設定'];
+        }
+        loadedOther = done.other ? { key: key[1] === 'auto' ? [key[0], 'last'] : key, label } : null;
         if (before) { undo = before; undoText = 'ロードする前に戻る'; }
         busyWith('');
-        toast(/^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`);
+        const said = /^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`;
+        if (done.back.length) toast(`${said}。${done.back.join('・')}は、形が合わないのでセーブした時のままです`, 5000);
+        else if (done.other) toast(`${said}（今の設定）。止まったら「セーブ」の「セーブした時の設定でロードし直す」へ`, 5000);
+        else toast(said);
         setPaused(false);
         play();
         if (settings.standAfter) stand('ready');
@@ -1513,6 +1537,8 @@ let shownGame = null;           // the game whose states are listed; null: the o
 async function showStates() {
     $('undo-load').hidden = !undo;
     $('undo-load').textContent = undoText;
+    $('load-own').hidden = !loadedOther;
+    $('state-own').value = settings.stateOwn ? 'own' : 'now';
     const now = stateGame(nowPlayed()), games = new Map([[now, { title: nowPlayed() ? nowPlayed().title : 'ディスクなし', slots: new Map(), time: Infinity }]]);
     for (const [key, info] of await store.all('stateinfo')) {
         const [g, slot] = typeof key === 'string' ? [OLD, key] : key;
@@ -1845,6 +1871,8 @@ $('blank-disk').onclick = async () => {
     try { await addDiskFile(`${name}.d88`, bytes, 'fdd'); toast('作りました。ゲームやDOSの中でフォーマットして使います'); refresh(); } catch (e) { failed('作れませんでした', e); }
 };
 $('reset').onclick = async () => { sound.start().catch(() => {}); try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); } };
+$('load-own').onclick = () => loadState(loadedOther.key, loadedOther.label, true);
+change('state-own', (e) => { settings.stateOwn = e.value === 'own'; });
 $('undo-load').onclick = async () => {
     const s = undo;
     undo = null;
@@ -1876,7 +1904,7 @@ addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false)
 
 const KINDS98 = { fdd: 'フロッピー', hdd: 'ハードディスク', cd: 'CD-ROM' };
 const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て', ['touch', 'controller', 'rapid', 'pad', 'mousing']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
-    ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'view', 'kbdFull', 'kbdPage']]];
+    ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'stateOwn', 'view', 'kbdFull', 'kbdPage']]];
 const stateSlot = (slot) => (slot === 'auto' ? '自動（続きから）' : slot === 'last' ? '自動（前回の続き）' : (SLOTS.find(([id]) => id === slot) || [0, slot])[1]);
 const slotKey = (id) => JSON.parse(id);     // [game, slot], or a slot alone from before
 const inPages = (id) => store.keysOf('pages', store.pageRange(id));
@@ -1998,7 +2026,7 @@ findGame().then(async () => {
     if (info) {
         $('resume').hidden = false;
         $('resume').textContent = `続きから${info.title ? `（${info.title}）` : ''}`;
-        $('resume').onclick = () => loadState(key, '自動');
+        $('resume').onclick = () => loadState(key, '自動', true);
         $('boot').textContent = 'ディスクを選んで始める';
     }
     if (!game || running) return;
