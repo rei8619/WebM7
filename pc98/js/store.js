@@ -1,4 +1,5 @@
 // What stays on the device: images, what was written to them, ROMs, states.
+import { BIG, sha256, inflateBlob } from './bigfile.js';
 const DB = 'web98';     // the name keeps clear of WebM7, which lives on the same site
 let opened = null;
 
@@ -65,21 +66,41 @@ async function inflate(bytes, format) {
 export async function unpack(p) { return p.bytes || inflate(p.gzip, 'gzip'); }
 
 export async function hash(bytes) {
-    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+}
+/** The same of a blob, however big. */
+export async function hashBlob(blob, progress) {
+    return blob.size < BIG ? hash(await blob.arrayBuffer()) : hex(await sha256(blob, progress));
+}
+function hex(d) {
     return Array.from(d.subarray(0, 10), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The files in a zip archive: [{ name, bytes }]. */
-export async function unzip(bytes) {
-    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-    let end = bytes.length - 22;
+/** Pieces of a file on its way into the store. Those left over when the page was closed go with the next start. */
+const PIECES = IDBKeyRange.bound('tmp/', 'tmp/\uffff');
+let pieces = 0;
+async function keepPiece(blob) {
+    const key = `tmp/${Date.now()}-${pieces++}`;
+    await write([['images', key, blob]]);
+    return get('images', key);
+}
+export async function dropPieces() { await write((await keysOf('images', PIECES)).map((key) => ['images', key])); }
+
+/** The files in a zip archive: [{ name, bytes }], and { name, blob } for big ones. */
+export async function unzip(zip, progress = () => {}) {
+    const read = async (from, to) => new Uint8Array(await zip.slice(from, to).arrayBuffer());
+    const tail = Math.max(0, zip.size - 65557);
+    let bytes = await read(tail, zip.size), v = new DataView(bytes.buffer), end = bytes.length - 22;
     while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
     if (end < 0) throw new Error('ZIPとして読めません');
     const files = [];
-    let at = v.getUint32(end + 16, true);
-    for (let n = v.getUint16(end + 10, true); n > 0; n--) {
+    const count = v.getUint16(end + 10, true), list = v.getUint32(end + 16, true);
+    bytes = await read(list, tail + end);
+    v = new DataView(bytes.buffer);
+    let at = 0;
+    for (let n = count; n > 0; n--) {
         if (v.getUint32(at, true) !== 0x02014b50) throw new Error('ZIPが壊れています');
-        const flags = v.getUint16(at + 8, true), method = v.getUint16(at + 10, true), packed = v.getUint32(at + 20, true);
+        const flags = v.getUint16(at + 8, true), method = v.getUint16(at + 10, true), packed = v.getUint32(at + 20, true), size = v.getUint32(at + 24, true);
         const nameLength = v.getUint16(at + 28, true), local = v.getUint32(at + 42, true);
         const raw = bytes.subarray(at + 46, at + 46 + nameLength);
         at += 46 + nameLength + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
@@ -88,10 +109,16 @@ export async function unzip(bytes) {
         name = name.split(/[/\\]/).pop();
         if (!name || name.startsWith('._')) continue;       // folders, and what a Mac adds
         if (flags & 1) throw new Error('パスワード付きのZIPは読めません');
-        const from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
-        const part = bytes.subarray(from, from + packed);
-        if (method === 0) files.push({ name, bytes: part.slice() });
-        else if (method === 8) files.push({ name, bytes: await inflate(part, 'deflate-raw') });
+        if (size >= BIG / 8 && /\.sub$/i.test(name)) continue;       // what goes with a CD image and is not used
+        const head = new DataView((await read(local, local + 30)).buffer);
+        const from = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+        const part = zip.slice(from, from + packed);
+        if (method === 0) files.push(size < BIG ? { name, bytes: await read(from, from + packed) } : { name, blob: part });
+        else if (method === 8 && size >= BIG) {
+            const blob = await inflateBlob(part, keepPiece, progress);
+            if (blob.size !== size) throw new Error('ZIPが壊れています');
+            files.push({ name, blob });
+        } else if (method === 8) files.push({ name, bytes: await inflate(await read(from, from + packed), 'deflate-raw') });
         else throw new Error('この圧縮方式のZIPは読めません');
     }
     return files;

@@ -6,6 +6,7 @@ import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, w
 import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum } from './config.js';
 import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
+import { BIG, readerOf } from './bigfile.js';
 import { CleanPcm } from './cleanpcm.js';
 import { Cheats, Search, MODES, KINDS, knownCheats, topOf, readValue, writeValue } from './cheats.js';
 import { sortRoms, SLOTS98 } from './roms.js';
@@ -169,12 +170,15 @@ async function loadDisk(m, id, pages, size) {
     if (m.disks.has(id)) return m.disks.get(id);
     const [info, image] = await Promise.all([store.get('disks', id), store.get('images', id)]);
     if (!info || !image) throw new Error('ディスクのファイルがありません');
-    const bytes = new Uint8Array(await image.arrayBuffer());
     if (info.kind === 'cd') {
-        if (m.disks.has(id)) return m.disks.get(id);
         let at = 0;
-        return m.addCd(id, info.name, info.parts.map((p) => ({ name: p.name, bytes: bytes.subarray(at, at += p.size) })));
+        const parts = await Promise.all(info.parts.map(async (p) => {
+            const blob = image.slice(at, at += p.size), reader = p.size >= BIG ? readerOf(blob) : null;
+            return reader ? { name: p.name, reader } : { name: p.name, bytes: new Uint8Array(await blob.arrayBuffer()) };
+        }));
+        return m.disks.get(id) || m.addCd(id, info.name, parts);
     }
+    const bytes = new Uint8Array(await image.arrayBuffer());
     const stored = new Map((await store.all('pages', store.pageRange(id))).map(([[, p], v]) => [p, v]));
     if (m.disks.has(id)) return m.disks.get(id);
     kept.set(id, { pages: stored, size: info.size });
@@ -615,11 +619,12 @@ async function addDiskFile(name, bytes, kind) {
     ]);
     return id;
 }
+const percent = (what) => { let last = -1; return (x) => { const n = Math.round(x * 100); if (n !== last) { last = n; busyWith(`${what}… ${n}%`); } }; };
 async function addCdFiles(cd) {
     const blob = new Blob(cd.parts.flatMap((p) => p.bytes));
-    const id = await store.hash(new Uint8Array(await blob.arrayBuffer()));
+    const id = await store.hashBlob(blob, percent('確認中'));
     if (await store.get('disks', id)) return;
-    const parts = cd.parts.map((p) => ({ name: p.name, size: p.bytes.reduce((n, b) => n + b.length, 0) }));
+    const parts = cd.parts.map((p) => ({ name: p.name, size: p.bytes.reduce((n, b) => n + (b.size ?? b.length), 0) }));
     await store.write([['disks', id, { name: cd.name, file: cd.file, kind: 'cd', size: blob.size, base: blob.size, parts, added: Date.now() }], ['images', id, blob]]);
 }
 /** Put the machine's own ROMs where they belong. Returns the other files. */
@@ -650,12 +655,14 @@ async function addFiles(list) {
     busyWith('読み込み中…');
     try {
         for (const f of list) {
-            const bytes = new Uint8Array(await f.arrayBuffer());
-            if (/\.zip$/i.test(f.name) || (bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 3 && bytes[3] === 4)) {
-                try { files.push(...await store.unzip(bytes)); } catch (e) { bad.push(`${f.name}：${e.message}`); }
-            } else files.push({ name: f.name, bytes });
+            const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+            if (/\.zip$/i.test(f.name) || (head[0] === 0x50 && head[1] === 0x4B && head[2] === 3 && head[3] === 4)) {
+                try { files.push(...await store.unzip(f, percent('ZIPを開いています'))); } catch (e) { bad.push(`${f.name}：${e.message}`); }
+            } else files.push(f.size < BIG ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : { name: f.name, blob: f });
         }
+        busyWith('読み込み中…');
         const { cds, rest, errors } = takeCds(files);
+        for (const f of rest) if (f.blob) f.bytes = new Uint8Array(await f.blob.arrayBuffer());
         bad.push(...errors);
         for (const cd of cds) { await addCdFiles(cd); disks++; }
         const own = await addRoms(rest);
@@ -678,7 +685,7 @@ async function addFiles(list) {
             if (r) { await store.write([['files', `midi/${await store.hash(f.bytes)}`, { name: f.name, kind: r.core, text: r.text, bytes: f.bytes }]]); modules++; }
             else bad.push(FLOPPY.test(f.name) ? `${f.name}：この大きさのフロッピーには対応していません` : f.name);
         }
-    } catch (e) { failed('ファイルを追加できませんでした', e); return; } finally { busyWith(''); }
+    } catch (e) { failed('ファイルを追加できませんでした', e); return; } finally { busyWith(''); store.dropPieces().catch(() => {}); }
     const parts = [disks && `ディスク${disks}枚`, roms && `本体のROM${roms}個`, modules && `音源のROM${modules}個`].filter(Boolean);
     if (parts.length) toast(`${parts.join('、')}を追加しました`);
     if (bad.length) toast(`読めないファイル：${bad.slice(0, 4).join('、')}${bad.length > 4 ? ` ほか${bad.length - 4}個` : ''}`, 7000);
@@ -1929,6 +1936,7 @@ setQuality({});
 fillSettings();
 openModule().catch((e) => failed('音源を起動できませんでした', e));
 store.get('files', 'folder').then((f) => { if (f) folder = f.handle; }).catch(() => {});
+store.dropPieces().catch(() => {});
 const sorted = sortOldStates().catch((e) => failed('端末の保存領域を使えません。プライベートブラウズを切ってください', e));
 findGame().then(async () => {
     fillSettings();

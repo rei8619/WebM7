@@ -195,13 +195,22 @@ export class Machine {
         if (pages) this._putPages(disk, pages, size);
         return disk;
     }
-    /** A CD-ROM: read only, made of one or more files; the first one is opened. */
+    /** A CD-ROM: read only, made of one or more files ({ name, bytes }, or { name, reader }); the first one is opened. */
     addCd(id, name, parts) {
         const old = this.disks.get(id);
         if (old) return old;
         const { FS } = this.mod;
         FS.mkdir(`/d/${id}`);
-        const files = parts.map((p) => { FS.writeFile(`/d/${id}/${p.name}`, p.bytes, { canOwn: true }); return `/d/${id}/${p.name}`; });
+        const files = parts.map(({ name: part, bytes, reader }) => {
+            const file = `/d/${id}/${part}`;
+            FS.writeFile(file, bytes || new Uint8Array(0), { canOwn: true });
+            if (reader) {
+                const { node } = FS.lookupPath(file);
+                node.usedBytes = reader.size;
+                node.stream_ops = { ...node.stream_ops, read: (stream, buffer, offset, length, position) => reader.read(buffer, offset, length, position) };
+            }
+            return file;
+        });
         const disk = new Disk(id, name, 0, files[0]);
         disk.files = files;
         this.disks.set(id, disk);
