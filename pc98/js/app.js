@@ -31,6 +31,9 @@ if (settings.touch.buttons.s5 === undefined) settings.touch = { ...settings.touc
 let frozen = false;          // a backup was put back: nothing may write over it until the page is loaded again
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
+/** Of the page; the same number as in sw.js */
+const VERSION = 41;
+
 // ---- messages
 
 let toastTimer = 0;
@@ -142,6 +145,7 @@ let fileStamp = 0;
 async function machineFor(config) {
     const id = JSON.stringify([config, fileStamp]);
     if (machine && machine.id === id) return machine;
+    if (rewind) rewind.clear();          // a phone has little memory: not two machines and the past of one
     const files = await romFiles();
     const { core, noBios, ...values } = config;
     if (noBios) for (const name of Object.keys(files)) if (/^(bios|itf)/i.test(name)) delete files[name];
@@ -438,6 +442,7 @@ function play() {
     $('start').hidden = true;
     if (running) return;
     running = true;
+    alive(!document.hidden);
     last = performance.now();
     owed = 0;
     requestAnimationFrame(loop);
@@ -968,7 +973,7 @@ async function saveState(key, label) {
     if (!machine || busy || played === undefined) return;
     try {
         await writeState(key);
-        toast(`${label}にセーブしました`);
+        toast(startsOver() ? `${label}にセーブしました。今は本体が起動する途中なので、ゲームの続きは入っていません` : `${label}にセーブしました`, startsOver() ? 6000 : 2500);
         if (sheetPage === 'states') showStates();
     } catch (e) { failed('セーブできませんでした', e, 'いらないセーブかディスクを消してから、もう一度セーブしてください'); }
 }
@@ -1021,13 +1026,39 @@ function optionsNow(g) {
 }
 let loadedOther = null;         // { key, label, frames } of a state that was loaded with other settings than its own; frames: how long it is watched
 /** The machine counts its memory: it has just been started, or has started over by itself. */
-const startsOver = () => machine.text().slice(0, 3).some((r) => /^MEMORY\s+\d+KB/.test(r));
+const startsOver = () => machine.text().slice(0, 8).some((r) => /MEMORY\s*\d+\s*KB/i.test(r));
 /** A game that did not bear the other settings and started over goes on with its own ones. */
 function watchLoaded() {
     if (--loadedOther.frames % 20 || !startsOver()) return;
+    noteLoad({ end: `${900 - loadedOther.frames}コマで続きが再起動した（画面：${machine.text().filter(Boolean).slice(0, 3).join(' ')}）` });
+    if (!loadedOther.other) { loadedOther.frames = 0; toast(`${loadedOther.label}は、セーブした時の設定でも再起動します。セーブの中身が壊れているようです。「ロードする前に戻る」で元に戻れます`, 10000); return; }
     const { key, label } = loadedOther;
     loadedOther = null;
     loadState(key, label, true, '今の設定では再起動したので、セーブした時の設定でロードし直しました');
+}
+/** What the last load did, for a picture of the screen when something is wrong. It outlives the page. */
+let lastLoad = null;
+try { lastLoad = JSON.parse(localStorage.getItem('web98.load')); } catch { /* none */ }
+function noteLoad(change) {
+    lastLoad = { ...lastLoad, ...change };
+    try { localStorage.setItem('web98.load', JSON.stringify(lastLoad)); } catch { /* full or private */ }
+    showLoad();
+}
+const partsText = (o) => { const c = { ...MACHINE_DEFAULTS, ...o }; return `${c.cpu.toUpperCase()} ${c.mhz}MHz・メモリ${c.memory}MB・音源${(BOARDS.find(([v]) => v === c.board) || [, '?'])[1]}・BIOS${c.realBios === false ? '内蔵' : '実機（あれば）'}`; };
+function showLoad() {
+    const l = lastLoad;
+    $('load-note').textContent = `98版 ${VERSION}` + (l ? `　前回のロード：${time(l.at)} ${l.label}／版${l.version}／結果：${l.end}／セーブした時：${l.saved || '?'}／今の設定：${l.now || '?'}／使った設定：${l.used || '?'}` : '');
+}
+/** Set while the page is seen and a game runs. Still there at the next start: the browser threw the page away. */
+function alive(on) { try { if (on) localStorage.setItem('web98.alive', '1'); else localStorage.removeItem('web98.alive'); } catch { /* private */ } }
+function afterCrash() {
+    let died = false;
+    try { died = !!localStorage.getItem('web98.alive'); } catch { /* private */ }
+    alive(false);
+    if (!died) return;
+    const loading = lastLoad && (lastLoad.end === 'ロード中' || Date.now() - lastLoad.at < 60000);
+    if (loading) noteLoad({ end: `ページが読み込み直された（${lastLoad.end}の時）` });
+    toast(loading ? `${lastLoad.label}のロードの途中で、ブラウザーがページを読み込み直しました。もう一度ロードしてみてください` : 'ブラウザーがページを読み込み直しました。「続きから」で戻れます', 12000);
 }
 async function loadState(key, label, own = !!settings.stateOwn, why = '') {
     if (busy) return;
@@ -1036,6 +1067,9 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         const s = await store.get('states', key);
         if (!s) { toast(`${label}はまだ空です`); return; }
         busyWith('ロード中…');
+        alive(true);
+        lastLoad = null;
+        noteLoad({ at: Date.now(), label, version: VERSION, end: 'ロード中', saved: `${s.time ? time(s.time) : '?'}・${partsText(s.options)}・実際のメモリ${s.setup.ExMemory}MB・${s.disks.map((d) => d.name).join('と')}`, now: partsText(optionsNow(s.game) || s.options) });
         const before = machine && running && played !== undefined ? snapshot() : null;
         // With other settings the game may stop, and the automatic save would be all that is left of it
         if (!own && key[1] === 'auto') await store.write([['states', [key[0], 'last'], s], ['stateinfo', [key[0], 'last'], await store.get('stateinfo', key)]]);
@@ -1047,11 +1081,14 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
             done = await putState(whole);
             done.back = ['本体の設定'];
         }
-        loadedOther = done.other ? { key: key[1] === 'auto' ? [key[0], 'last'] : key, label, frames: startsOver() ? 0 : 900 } : null;
+        const starting = startsOver();
+        loadedOther = { key: key[1] === 'auto' && !own ? [key[0], 'last'] : key, label, other: done.other, frames: starting ? 0 : 900 };
+        noteLoad({ end: starting ? 'できた（起動の途中のセーブ）' : 'できた', used: partsText(options) });
         if (before && !why) { undo = before; undoText = 'ロードする前に戻る'; }
         busyWith('');
         const said = /^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`;
         if (why) toast(why, 6000);
+        else if (starting) toast(`${said}。このセーブは、本体が起動する途中の画面で作られています`, 8000);
         else if (done.back.length) toast(`${said}。${done.back.join('・')}は、替えると続きが動かないので、セーブした時のままです`, 5000);
         else if (done.other) toast(`${said}（今の設定）。止まったら「セーブ」の「セーブした時の設定でロードし直す」へ`, 5000);
         else toast(said);
@@ -1059,7 +1096,7 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         play();
         if (settings.standAfter) stand('ready');
         closeSheet();
-    } catch (e) { busyWith(''); if (played === undefined) played = game; failed('ロードできませんでした', e); }
+    } catch (e) { busyWith(''); if (played === undefined) played = game; noteLoad({ end: `失敗：${(e && e.message) || e}` }); failed('ロードできませんでした', e); }
 }
 
 // ---- input
@@ -1682,7 +1719,8 @@ let shownGame = null;           // the game whose states are listed; null: the o
 async function showStates() {
     $('undo-load').hidden = !undo;
     $('undo-load').textContent = undoText;
-    $('load-own').hidden = !loadedOther;
+    showLoad();
+    $('load-own').hidden = !(loadedOther && loadedOther.other);
     $('state-own').value = settings.stateOwn ? 'own' : 'now';
     const now = stateGame(nowPlayed()), games = new Map([[now, { title: nowPlayed() ? nowPlayed().title : 'ディスクなし', slots: new Map(), time: Infinity }]]);
     for (const [key, info] of await store.all('stateinfo')) {
@@ -2040,10 +2078,11 @@ for (const type of ['touchend', 'pointerup', 'keydown', 'click']) {
 // Phones may end a page in the background at any time: write everything now.
 document.addEventListener('visibilitychange', () => {
     last = performance.now();
+    alive(running && !document.hidden);
     if (document.hidden) { downNow.clear(); touchOut.releaseAll(); keys.releaseAll(); if (running) { keepDisks(); autoSave(false); } sound.pause(); }
     else if (running) { waking = true; sound.start().catch(() => {}); }
 });
-addEventListener('pagehide', () => { if (running) { keepDisks(); autoSave(false); } });
+addEventListener('pagehide', () => { alive(false); if (running) { keepDisks(); autoSave(false); } });
 
 // ---- backup: the window is backup_panel.js, here is what there is to keep
 
@@ -2181,5 +2220,6 @@ findGame().then(async () => {
 }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js', base), { scope: new URL('../', base).pathname }).catch(() => {});
 if (backupNote) openSheet('backup');
+afterCrash();
 wanted = new URLSearchParams(location.search).get('debug') || '';
 if (wanted) window.web98 = { controller, command, cheats, get machine() { return machine; }, get rewind() { return rewind; }, sound, settings, get options() { return options; }, get game() { return game; }, insert, addFiles, keys, store, get running() { return running; } };

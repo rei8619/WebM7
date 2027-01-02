@@ -134,11 +134,14 @@ export function settingsForState(saved, from, now, files) {
         // Less memory takes away what the system and the game have in it: the machine would start over
         const less = options.memory < old.memory;
         if (less) options.memory = old.memory;
+        // The system in the memory knows the addresses in its BIOS: with another one it jumps to nowhere
+        const bios = (old.realBios === false) !== (options.realBios === false);
+        if (bios) options.realBios = old.realBios;
         const setup = { ...configOf(options, files) };
         if (setup.core !== from.core) continue;
         Object.assign(setup, clockOn(from.clk_base, options.mhz));
         if (from.core === 'np2' && setup.clk_mult > 32) continue;
-        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label).concat(less ? 'メモリ' : []) };
+        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label).concat(less ? 'メモリ' : [], bios ? 'BIOS' : []) };
     }
     return { options: old, setup: from, back: ['本体'] };
 }
