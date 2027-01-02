@@ -65,9 +65,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #pad-extra { grid-area: extra; display: flex; gap: 6px; padding: 0 8px; }
 #pad-extra button { flex: 1 1 0; min-width: 0; padding: 2px; font-size: 12px; touch-action: none; overflow: hidden; }
 #mouse-area, #mouse-buttons { display: none; }
-body.mousing:not(.typing) #mouse-area { grid-area: pad / pad / main / main; display: flex; align-items: center; justify-content: center; margin: 8px 8px 96px; min-height: 80px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#app { --mb: clamp(48px, 11dvh, 80px); }
+body.mousing:not(.typing) #mouse-area { grid-row: pad; grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; margin: 8px 8px calc(var(--mb) + 16px); min-height: 72px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #mouse-area span { color: var(--dim); font-size: 13px; line-height: 1.9; text-align: center; pointer-events: none; }
-body.mousing:not(.typing) #mouse-buttons { grid-area: pad / pad / main / main; align-self: end; display: flex; gap: 8px; height: 80px; margin: 0 8px 8px; }
+body.mousing:not(.typing) #mouse-buttons { grid-row: pad; grid-column: 1 / -1; align-self: end; display: flex; gap: 8px; height: var(--mb); margin: 0 8px 8px; }
 #mouse-buttons button { flex: 1 1 0; font-size: 20px; touch-action: none; }
 body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-pad #pad, body.no-pad #pad-main, body.no-pad #pad-extra, body.typing #pad, body.typing #pad-main, body.typing #pad-extra { display: none; }
 
@@ -135,7 +136,9 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
   #pad { width: auto; height: min(142px, 100% - 4px); align-self: end; } #pad-main { width: 142px; } #pad-main button { font-size: 11px; }
   #pad-extra { display: grid; grid-template-columns: 1fr 1fr; padding: 0 6px; } #pad-extra button { min-height: 0; height: 34px; font-size: 10.5px; }
   #pad-extra { align-content: start; } #pad-main { align-self: start; margin-top: 4px; }
-  body.mousing:not(.typing) #mouse-area { grid-area: main; margin: 6px; min-height: 0; } #mouse-area span { font-size: 10.5px; line-height: 1.6; }
+  /* from right under the small buttons (app.js measures them) */
+  body.mousing:not(.typing) #pad-extra { align-self: start; }
+  body.mousing:not(.typing) #mouse-area { grid-area: extra-start / main-start / main-end / main-end; margin: calc(var(--extra-h, 0px) + 6px) 6px 6px; min-height: 0; } #mouse-area span { font-size: 10.5px; line-height: 1.6; }
   body.mousing:not(.typing) #mouse-buttons { grid-area: pad; align-self: stretch; height: auto; margin: 6px; gap: 6px; }
   #keyboard { grid-row: 1 / -1; background: #22252b90; z-index: 4; } #keyboard .key { height: 31px; opacity: .88; } .kbd-row { margin-bottom: 3px; } .kbd-bar { max-width: 460px; margin: auto; } .kbd-bar button { min-height: 28px; }
   #sheet { grid-row: 1 / -1; grid-column: 2 / -1; margin-left: 45%; border-left: 1px solid var(--line); }

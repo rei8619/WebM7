@@ -35,7 +35,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 57;
+const VERSION = 58;
 
 // ---- messages
 
@@ -1451,6 +1451,7 @@ function useControls(which) {
     showKeyboard(next === 'keyboard');
     fillSettings();
 }
+new ResizeObserver(() => $('app').style.setProperty('--extra-h', `${$('pad-extra').offsetHeight}px`)).observe($('pad-extra'));      // the mouse pad begins under it
 $('use-pad').onclick = () => useControls('pad');
 $('use-mouse').onclick = () => useControls('mouse');
 $('use-keyboard').onclick = () => useControls('keyboard');
