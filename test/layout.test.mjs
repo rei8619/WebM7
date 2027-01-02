@@ -2,7 +2,7 @@
 // Run: node test/layout.test.mjs
 import { readFileSync } from 'fs';
 import assert from 'assert/strict';
-import { PARTS, TEMPLATES, clean, cleanStore, columns, inside, mirror, others, overlaps, place, ratioOf, resolve, toward, usable } from '../core/layout.js';
+import { PARTS, TEMPLATES, clean, cleanStore, columns, fit, inside, mirror, others, overlaps, place, ratioOf, resolve, toward, usable } from '../core/layout.js';
 import { LAYOUT98 } from '../pc98/js/layout98.js';
 import { KEY } from '../pc98/js/keys.js';
 import { LAYOUT_FM } from '../core/layout_fm.js';
@@ -53,4 +53,13 @@ assert.deepEqual(cleanStore({}).full, { auto: true, dots: false });
 assert.deepEqual(cleanStore({ full: { auto: false, dots: true } }).full, { auto: false, dots: true });
 assert.equal(ratioOf({ dots: false }, 1.6), 4 / 3);
 assert.equal(ratioOf({ dots: true }, 640 / 480), 640 / 480);
+// Text on the buttons: with room around it, in two lines when that is larger
+const ems = (t) => [...t].reduce((n, c) => n + (c < '\u0100' ? 0.7 : 1), 0);
+for (const [w, h] of [[40, 40], [48, 62], [86, 62], [115, 72], [30, 24]]) for (const t of ['左', 'ESC', 'メニュー', '巻き戻し', '左クリック', 'スペース＋\nトリガー1']) {
+    const f = fit(t, w, h, false, ems), lines = f.text.split('\n');
+    if (f.size > 7) { assert(Math.max(...lines.map(ems)) * f.size <= w * 0.88, `${t} ${w}`); assert(lines.length * f.size * 1.15 <= h * 0.73, `${t} ${h}`); }
+}
+assert.equal(fit('巻き戻し', 44, 62, false, ems).text, '巻き\n戻し');
+assert.equal(fit('メニュー', 120, 50, false, ems).text, 'メニュー');
+assert(fit('配置', 48, 62, false, ems).size > 15);
 console.log('layout: ok');

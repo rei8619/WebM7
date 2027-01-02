@@ -101,6 +101,33 @@ export function columns(n, w, h, wide = 1.3) {
     }
     return best;
 }
+/** How wide a text is, in heights of its letters. */
+let pen = null;
+const known = new Map();
+function wideText(text) {
+    if (!known.has(text)) {
+        pen = pen || Object.assign(document.createElement('canvas').getContext('2d'), { font: '600 100px -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif' });
+        known.set(text, pen.measureText(text).width / 100);
+    }
+    return known.get(text);
+}
+/**
+ * The text and the size of its letters for a button of w x h dots: as large as it is easy to read, with room
+ * around it. A Japanese word goes on in a second line when that makes it clearly larger. `measure`: see wideText.
+ */
+export function fit(text, w, h, round = false, measure = wideText) {
+    const size = (t) => {
+        const lines = t.split('\n');
+        return Math.min(w * (round ? 0.76 : 0.87) / Math.max(...lines.map(measure), 0.1), lines.length > 1 ? h * (round ? 0.48 : 0.72) / lines.length / 1.15 : h * 0.46, 26);
+    };
+    let best = { text, size: size(text) };
+    const letters = [...text];
+    if (!text.includes('\n') && letters.length > 3 && !/[A-Z]/i.test(text)) {
+        const at = Math.ceil(letters.length / 2), two = `${letters.slice(0, at).join('')}\n${letters.slice(at).join('')}`, s = size(two);
+        if (best.size < 15 && s > best.size * 1.15) best = { text: two, size: s };
+    }
+    return { ...best, size: Math.max(7, best.size) };
+}
 const wideOf = (row) => row.reduce((sum, [, w = 1]) => sum + w, 0);
 /** Whether a finger can still hit what is in a part of w x h dots. `n`: how many buttons, `rows`: of a fixed block. */
 export function usable(t, w, h, n = 1, rows = null) {
@@ -182,6 +209,7 @@ export class Layouts {
         document.body.append(this.root);
         const names = Object.fromEntries(['a', 'b', ...host.small].map((n) => [n, el('button', `dk-key dk-${n}`, '', { type: 'button' })]));
         this._padButtons = names;
+        this._seen = new ResizeObserver(() => this.labels());       // a part has another size, or can be seen again
         this._dpad = el('div', 'dk-pad');
         this._dpad.setAttribute('aria-label', '十字キー');
         this._dpad.append(...['▲', '▼', '◀', '▶'].map((c, i) => el('i', `dk-d${i}`, `${c}\uFE0E`)));
@@ -379,6 +407,7 @@ export class Layouts {
                 known = { box: this._build(p), made };
                 this._parts.set(p.t, known);
                 this.root.append(known.box);
+                this._seen.observe(known.box);
             }
             const { box } = known;
             box.hidden = false;
@@ -390,22 +419,20 @@ export class Layouts {
     }
     /** Text on the buttons of the pad, and its size on all. Call it when the pad gets other actions. */
     labels() {
-        for (const n in this._padButtons) this._padButtons[n].textContent = this.host.padLabel(n);
+        for (const n in this._padButtons) { const b = this._padButtons[n]; b.textContent = this.host.padLabel(n); delete b.dataset.text; }
         if (!this.now) return;
-        const all = [...this.root.querySelectorAll('.dk-part:not([hidden]) .dk-key')].map((b) => [b, b.clientWidth, b.clientHeight]);
-        const sizes = new Map(), least = new Map();
-        for (const [b, w, h] of all) {
-            const text = b.textContent, lines = text.split('\n'), round = b.closest('.dk-is-abtn') ? 0.78 : 1;
-            const long = Math.max(...lines.map((s) => [...s].reduce((n, c) => n + (c < '\u0100' ? 0.72 : 1), 0)), 1);
-            const one = Math.min((w * round - 4) / long, h * round * 0.62 / lines.length);
-            // Only Japanese words may go on in a second line, and only when they get too small in one
-            const fold = one < 11.5 && lines.length === 1 && long > 3 && !/[A-Z]/i.test(text), two = Math.min((w * round - 4) / Math.ceil(long / 2), h * round / 2.5);
-            b.classList.toggle('fold', fold && two > one);
-            const size = clamp(fold ? Math.max(one, two) : one, 7, round < 1 ? 14 : 19), box = b.closest('.dk-part');
-            sizes.set(b, [size, box]);
-            least.set(box, Math.min(size, least.get(box) || 99));
+        // Parts behind a menu or the start screen have no size: they get here again when they are seen (_seen)
+        const all = [...this.root.querySelectorAll('.dk-part:not([hidden]) .dk-key')].map((b) => [b, b.clientWidth, b.clientHeight]).filter(([, w, h]) => w && h);
+        const least = new Map();
+        for (const k of all) {
+            const [b, w, h] = k, box = b.closest('.dk-part'), text = b.dataset.text || (b.dataset.text = b.textContent);
+            k.push(fit(text, w, h, !!b.closest('.dk-is-abtn')), box);
+            least.set(box, Math.min(k[3].size, least.get(box) || 99));
         }
-        for (const [b, [size, box]] of sizes) b.style.fontSize = `${Math.min(size, least.get(box) * 1.4)}px`;      // not too different from each other
+        for (const [b, , , { size, text }, box] of all) {
+            if (b.textContent !== text) b.textContent = text;
+            b.style.fontSize = `${Math.min(size, least.get(box) * 1.4)}px`;      // not too different from each other
+        }
     }
 
     // ---- to choose one
