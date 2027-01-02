@@ -1,5 +1,5 @@
 // The page: files, the run of the machine, sound, input, states and settings.
-import { Machine, Rewind, STATE_VERSION } from './machine.js';
+import { Machine, Rewind, STATE_VERSION, hddsOf } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
@@ -32,7 +32,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 41;
+const VERSION = 42;
 
 // ---- messages
 
@@ -211,19 +211,19 @@ async function bootNow(help) {
     await cdBios();
     const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
     played = undefined;
-    for (const kind of ['hdd', 'cd', 'fdd']) {
-        for (let i = 0; i < m.slots[kind].length; i++) {
-            const id = settings.drives[kind][i];
-            if (m.slots[kind][i] === id) continue;
-            try {
-                if (id) await loadDisk(m, id);
-                putIn(m, kind, i, id);
-            } catch (e) { settings.drives[kind][i] = null; failed('ディスクを入れられませんでした', e); }
-        }
+    const bad = (kind, i, e) => { settings.drives[kind][i] = null; failed('ディスクを入れられませんでした', e); }, kinds = ['hdd', 'cd', 'fdd'];
+    for (const kind of kinds) for (let i = 0; i < m.slots[kind].length; i++) {
+        const id = settings.drives[kind][i];
+        if (id && m.slots[kind][i] !== id) try { await loadDisk(m, id); } catch (e) { bad(kind, i, e); }
     }
-    saveSettings();
     const opening = await knownOpening();
     await sound.ready();
+    // No waiting from here to the reset: the game from before must not run on with the disks of the next one
+    for (const kind of kinds) for (let i = 0; i < m.slots[kind].length; i++) {
+        const id = settings.drives[kind][i];
+        if (m.slots[kind][i] !== id) try { putIn(m, kind, i, id); } catch (e) { bad(kind, i, e); }
+    }
+    saveSettings();
     sound.machineReset();
     applyMix();
     m.reset(openingOf(options, opening));
@@ -350,7 +350,7 @@ async function cdFor(id) {
     const before = settings.cds[id];
     let cd = cds.some(([i]) => i === before) ? before : null;
     if (!cd && before !== '') {
-        const n = await ask('CDが入っていません。CDも使うゲームなら、そのCDを選んでください。', cds.map(([, d]) => `「${d.name.replace(/\.\w+$/, '')}」を入れて起動`), 'CDなしで起動');
+        const n = await ask(`「${((await store.get('disks', id)) || { name: 'このハードディスク' }).name.replace(/\.\w+$/, '')}」はCDも使うゲームですか？ 使わないゲームなら「CDなしで起動」を選んでください。次からは聞きません。`, cds.map(([, d]) => `「${d.name.replace(/\.\w+$/, '')}」を入れて起動`), 'CDなしで起動');
         cd = n ? cds[n - 1][0] : '';
     }
     settings.cds = { ...settings.cds, [id]: cd || '' };
@@ -388,10 +388,12 @@ async function startDrives() {
 async function startDisk(kind, id) {
     sound.start().catch(() => {});
     if (running && !trouble && !await ask('今のゲームを終わって、このディスクで起動しますか？')) return;
+    const newCd = byHand.has('cd0') || chosen.has('cd0');
     takeChosen();
     const { drives } = settings;
     if (kind === 'hdd') {
         const together = drives.hdd[0] === id;
+        if (!together && !newCd) drives.cd = [null];     // the CD of the game from before
         drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]];
         drives.fdd = drives.fdd.map((v, i) => (together && byHand.has(`fdd${i}`) ? v : null));
         if (!drives.fdd[0]) await cdFor(id);
@@ -990,12 +992,27 @@ const putState = (s, own = true) => inTurn(() => putStateNow(s, own));
 async function putStateNow(s, own) {
     if (loadedOther) loadedOther.frames = 0;
     if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
+    // A state from before may name the hard disk of another game: that which its machine had is in its memory
+    const had = hddsOf(s.main), wrong = [0, 1].filter((i) => had && had[i] && s.slots.hdd[i] && had[i] !== s.slots.hdd[i]), swapped = [];
+    if (wrong.length) {
+        const slots = { ...s.slots, hdd: s.slots.hdd.map((id, i) => (wrong.includes(i) ? had[i] : id)) }, out = s.slots.hdd.filter((id) => id && !slots.hdd.includes(id));
+        for (const i of wrong) {
+            const info = await store.get('disks', had[i]);
+            if (!info) throw new Error('このセーブのゲームが入っていたハードディスクが、端末にありません');
+            swapped.push(info.name);
+        }
+        s = { ...s, slots, disks: s.disks.filter((d) => !out.includes(d.id)) };
+        for (const i of wrong) if (!s.disks.some((d) => d.id === had[i])) s.disks.push({ id: had[i], name: swapped[wrong.indexOf(i)] });
+    }
     const now = own ? null : optionsNow(s.game), files = now && (await Promise.all(s.disks.map((d) => store.get('disks', d.id)))).filter(Boolean).map((d) => d.file);
     const use = now ? settingsForState(s.options, s.setup, now, files) : { options: s.options, setup: s.setup, back: [] };
     const parts = partsChanged(s.setup, use.setup), other = parts || ['clk_mult', 'clk_hold', 'USEFMGEN'].some((k) => (s.setup[k] || 0) !== (use.setup[k] || 0));
     const m = await machineFor(use.setup);
     played = undefined;
-    for (const d of s.disks) await loadDisk(m, d.id, d.pages, d.size);
+    for (const d of s.disks) {
+        const disk = await loadDisk(m, d.id, d.pages, d.size);
+        if (!d.pages) Object.assign(d, { pages: disk.pages, size: disk.size });     // not in the state: as it is now
+    }
     keys.releaseAll();
     sound.hushModule();
     setupMenu(null);
@@ -1016,7 +1033,7 @@ async function putStateNow(s, own) {
     diskChanged();
     noTrouble();
     draw();
-    return { back: use.back, other };
+    return { back: use.back, other, swapped };
 }
 /** The settings chosen for the game of a state: those of now, or what was kept for it. */
 function optionsNow(g) {
@@ -1047,7 +1064,7 @@ function noteLoad(change) {
 const partsText = (o) => { const c = { ...MACHINE_DEFAULTS, ...o }; return `${c.cpu.toUpperCase()} ${c.mhz}MHz・メモリ${c.memory}MB・音源${(BOARDS.find(([v]) => v === c.board) || [, '?'])[1]}・BIOS${c.realBios === false ? '内蔵' : '実機（あれば）'}`; };
 function showLoad() {
     const l = lastLoad;
-    $('load-note').textContent = `98版 ${VERSION}` + (l ? `　前回のロード：${time(l.at)} ${l.label}／版${l.version}／結果：${l.end}／セーブした時：${l.saved || '?'}／今の設定：${l.now || '?'}／使った設定：${l.used || '?'}` : '');
+    $('load-note').textContent = `98版 ${VERSION}` + (l ? `　前回のロード：${time(l.at)} ${l.label}／版${l.version}／結果：${l.end}／セーブした時：${l.saved || '?'}／今の設定：${l.now || '?'}／使った設定：${l.used || '?'}${l.open ? `／動いていたHDD：${l.open}` : ''}${l.swapped ? `／元に戻したHDD：${l.swapped}` : ''}` : '');
 }
 /** Set while the page is seen and a game runs. Still there at the next start: the browser threw the page away. */
 function alive(on) { try { if (on) localStorage.setItem('web98.alive', '1'); else localStorage.removeItem('web98.alive'); } catch { /* private */ } }
@@ -1063,17 +1080,20 @@ function afterCrash() {
 async function loadState(key, label, own = !!settings.stateOwn, why = '') {
     if (busy) return;
     sound.start().catch(() => {});
+    let before = null;
     try {
         const s = await store.get('states', key);
         if (!s) { toast(`${label}はまだ空です`); return; }
         busyWith('ロード中…');
         alive(true);
         lastLoad = null;
-        noteLoad({ at: Date.now(), label, version: VERSION, end: 'ロード中', saved: `${s.time ? time(s.time) : '?'}・${partsText(s.options)}・実際のメモリ${s.setup.ExMemory}MB・${s.disks.map((d) => d.name).join('と')}`, now: partsText(optionsNow(s.game) || s.options) });
-        const before = machine && running && played !== undefined ? snapshot() : null;
+        noteLoad({ at: Date.now(), label, version: VERSION, end: 'ロード中', saved: `${s.time ? time(s.time) : '?'}・${partsText(s.options)}・実際のメモリ${s.setup.ExMemory}MB・${DRIVES.map(([text, kind, i]) => [text, s.disks.find((d) => d.id && d.id === (s.slots[kind] || [])[i])]).filter(([, d]) => d).map(([text, d]) => `${text}「${d.name}」`).join('')}`, now: partsText(optionsNow(s.game) || s.options) });
+        before = machine && running && played !== undefined ? snapshot() : null;
         // With other settings the game may stop, and the automatic save would be all that is left of it
         if (!own && key[1] === 'auto') await store.write([['states', [key[0], 'last'], s], ['stateinfo', [key[0], 'last'], await store.get('stateinfo', key)]]);
         const whole = { ...s, main: await store.unpack(s.main) };
+        const open = await Promise.all((hddsOf(whole.main) || []).filter(Boolean).map(async (id) => ((await store.get('disks', id)) || { name: '端末にないHDD' }).name));
+        noteLoad({ open: open.join('と') || 'なし' });
         let done;
         try { done = await putState(whole, own); } catch (e) {
             if (own) throw e;
@@ -1083,11 +1103,12 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         }
         const starting = startsOver();
         loadedOther = { key: key[1] === 'auto' && !own ? [key[0], 'last'] : key, label, other: done.other, frames: starting ? 0 : 900 };
-        noteLoad({ end: starting ? 'できた（起動の途中のセーブ）' : 'できた', used: partsText(options) });
+        noteLoad({ end: starting ? 'できた（起動の途中のセーブ）' : 'できた', used: partsText(options), ...(done.swapped.length ? { swapped: done.swapped.join('・') } : {}) });
         if (before && !why) { undo = before; undoText = 'ロードする前に戻る'; }
         busyWith('');
         const said = /^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`;
         if (why) toast(why, 6000);
+        else if (done.swapped.length) toast(`${said}。このセーブには別のゲームのハードディスクが記録されていたので、元の「${done.swapped.join('・')}」に戻しました。ゲームが動いたら、セーブし直してください`, 12000);
         else if (starting) toast(`${said}。このセーブは、本体が起動する途中の画面で作られています`, 8000);
         else if (done.back.length) toast(`${said}。${done.back.join('・')}は、替えると続きが動かないので、セーブした時のままです`, 5000);
         else if (done.other) toast(`${said}（今の設定）。止まったら「セーブ」の「セーブした時の設定でロードし直す」へ`, 5000);
@@ -1096,7 +1117,13 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         play();
         if (settings.standAfter) stand('ready');
         closeSheet();
-    } catch (e) { busyWith(''); if (played === undefined) played = game; noteLoad({ end: `失敗：${(e && e.message) || e}` }); failed('ロードできませんでした', e); }
+    } catch (e) {
+        // Half a load must not go on, or be saved, as the game from before
+        if (before && played === undefined) await putState(before).catch((x) => console.error(x));
+        busyWith('');
+        noteLoad({ end: `失敗：${(e && e.message) || e}` });
+        failed('ロードできませんでした', e);
+    }
 }
 
 // ---- input

@@ -36,6 +36,29 @@ class Disk {
     }
 }
 
+/**
+ * The hard disks that the machine of a state really had open: [id or null, id or null], or null when
+ * the list is not found. `slots` of an old state may name the disks of the next start instead.
+ */
+export function hddsOf(main) {
+    const tag = [83, 88, 83, 73, 0];     // the section "SXSI": name, version and size, then the kinds of 4 + 8 drives and a path for each
+    for (let at = main.indexOf(83); at >= 0; at = main.indexOf(83, at + 1)) {
+        if (at & 3 || !tag.every((v, i) => main[at + i] === v)) continue;
+        const size = new DataView(main.buffer, main.byteOffset + at + 12, 4).getUint32(0, true), from = at + 28, kinds = main.subarray(at + 16, from);
+        const count = kinds.reduce((n, k) => n + (k ? 1 : 0), 0), one = (size - 12) / count, ids = [null, null];
+        if (size < 12 || (count && (!Number.isInteger(one) || one < 8 || one > 8192)) || from + size - 12 > main.length) continue;
+        let n = 0;
+        kinds.forEach((kind, drive) => {
+            if (!kind) return;
+            const path = String.fromCharCode(...main.subarray(from + n * one, from + Math.min(++n * one, n * one - one + 64)));
+            const hit = /^\/d\/([^/.\0]+)\.[^/\0]*\0/.exec(path), slot = drive < 4 ? drive : drive - 4;
+            if (hit && slot < 2) ids[slot] = hit[1];
+        });
+        return ids;
+    }
+    return null;
+}
+
 export class Machine {
     /**
      * @param {Function} factory  the module of np2.js, np2kai.js or np21kai.js
@@ -140,6 +163,7 @@ export class Machine {
         this._openingEnds();
         this.held.clear();
         this.mod._w98_reset();
+        this.ran = [...this.slots.hdd];
         this.opening = opening;
     }
     /** The text on the screen, line by line; two-byte characters as their codes in <>. */
@@ -347,6 +371,8 @@ export class Machine {
         return { slots: { fdd: [...this.slots.fdd], hdd: [...this.slots.hdd], cd: [...this.slots.cd] }, disks, keys: [...this.held] };
     }
     save() {
+        // the program in the memory goes with the hard disks it was started with
+        if (this.ran && this.ran.join() !== this.slots.hdd.join()) throw new Error('state: the hard disks are changed');
         const main = this._take().slice();
         return { version: STATE_VERSION, main, ...this._around() };
     }
@@ -372,6 +398,7 @@ export class Machine {
         for (const d of state.disks) this._putPages(this.disks.get(d.id), d.pages, d.size);
         this.slots = { fdd: [...state.slots.fdd], hdd: [...state.slots.hdd], cd: [...(state.slots.cd || [null])] };
         for (let i = 0; i < 2; i++) this._bindHdd(i);
+        this.ran = [...this.slots.hdd];
         if (mod._w98_state_load() < 0) throw new Error('state: could not be read');
         this.mod._w98_wait(this.config.clk_hold || 0, this.config.clk_hold || 0);     // it may be from the first tune
         for (const code of state.keys) mod._w98_key_break(code);
