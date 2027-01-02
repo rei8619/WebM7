@@ -7,8 +7,8 @@ const root = new URL('..', import.meta.url);
 const factory = (await import(new URL(`wasm/${core}.js`, root))).default;
 const files = { 'font.bmp': new Uint8Array(fs.readFileSync(new URL('wasm/font.bmp', root))) };
 const disk = new Uint8Array(fs.readFileSync(image));
-async function start(want) {
-    const m = await Machine.create(factory, { files, config: { clk_mult: 4, ExMemory: 1 } });
+async function start(want, more = {}) {
+    const m = await Machine.create(factory, { files, config: { clk_mult: 4, ExMemory: 1, ...more } });
     m.setColours(want);
     m.addDisk('t', 't.xdf', disk); m.setFdd(0, 't');
     const run = (n) => { for (let i = 0; i < n; i++) m.frame(true); };
@@ -58,4 +58,11 @@ c.m.setColours(1); c.run(2); c.press(K1); assert.deepEqual(c.colours(), EIGHT, '
 c.m.setColours(2); c.m.reset(); c.run(500); c.press(K1);
 const old = c.m.save();
 c.m.setColours(0); c.m.load(old); c.press(K1); assert.deepEqual(c.colours(), EIGHT, 'the next palette puts an old state right');
+
+// a machine without the board of 16, as configOf() makes it
+const { configOf, MACHINE_DEFAULTS } = await import('../js/config.js');
+const { color16b, DIPswtch } = configOf({ ...MACHINE_DEFAULTS, colours: 1 });
+assert.equal(color16b, 0); assert.equal(DIPswtch[0] & 0x80, 0x80); assert.equal(configOf(MACHINE_DEFAULTS).color16b, undefined);
+const e = await start(2, { color16b, DIPswtch });
+assert.deepEqual(e.colours(), EIGHT0); e.press(K1); assert.deepEqual(e.colours(), EIGHT, 'no 16 colours there');
 console.log(core, 'ok');

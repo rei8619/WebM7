@@ -518,7 +518,7 @@ index 5c890aa..e25dd79 100755
  	I286_FLAG &= ~(O_FLAG);
  	if (I286_OV) {
 diff --git a/io/gdc.c b/io/gdc.c
-index 736b820..a647481 100755
+index 736b820..a16b8b5 100755
 --- a/io/gdc.c
 +++ b/io/gdc.c
 @@ -511,6 +511,8 @@ static void IOOUTCALL gdc_o68(UINT port, REG8 dat) {
@@ -575,14 +575,18 @@ index 736b820..a647481 100755
  #if defined(SUPPORT_PC9821)
  	if (gdc.analog & (1 << GDCANALOG_256)) {
  		gdcs.palchange = GDCSCRN_REDRAW;
-@@ -1159,6 +1167,7 @@ void gdc_reset(const NP2CFG *pConfig) {
+@@ -1159,10 +1167,9 @@ void gdc_reset(const NP2CFG *pConfig) {
  
  	ZeroMemory(&gdc, sizeof(gdc));
  	ZeroMemory(&gdcs, sizeof(gdcs));
 +	w98pal_reset();
  
- #if !defined(SUPPORT_PC9821)
+-#if !defined(SUPPORT_PC9821)
  	if (pConfig->color16 & 1)
+-#endif
+ 	{
+ 		gdc.display |= (1 << GDCDISP_ANALOG);
+ 	}
 diff --git a/io/iocore.c b/io/iocore.c
 index 2d89b85..c899b42 100755
 --- a/io/iocore.c

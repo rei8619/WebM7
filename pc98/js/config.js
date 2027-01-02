@@ -95,12 +95,14 @@ export function coreFor(s, files = []) {
 export function configOf(s, files = []) {
     const core = coreFor(s, files);
     if (core === 'np21kai' && !isIa32(s.cpu)) s = { ...s, cpu: '386' };     // a CD-ROM drive needs the later machines
-    const dip = s.dip || [0x3E, 0x73, 0x7B];
+    const dip = [...(s.dip || [0x3E, 0x73, 0x7B])];
+    if (s.colours === 1) dip[0] |= 0x80;            // SW1-8 off: graphics as before the 16 colours
     const c = {
         core, pc_model: 'VX', ...clockOf(s.mhz), ExMemory: Math.min(s.memory, core === 'np21kai' ? 63 : 13), SNDboard: s.board, SNDnoROM: s.soundRom === false ? 1 : 0, optMPU98: 0x82,
         // SW2-8 off: GDC at 2.5 MHz; SW3-8 on: V30. The others as the machine's setup menu left them.
         DIPswtch: [dip[0], (dip[1] & 0x7F) | (s.gdc === 5 ? 0 : 0x80), (dip[2] & 0x7F) | (s.cpu === 'v30' ? 0x80 : 0)],
     };
+    if (s.colours === 1) c.color16b = 0;            // and no board for them: BASIC in the ROM sees it and uses its 8
     Object.assign(c, soundConfig(s, core));
     if (s.realBios === false) c.noBios = 1;        // its ROM stays in the store
     if (s.msw) c.MEMswtch = s.msw;
