@@ -30,4 +30,13 @@ writeValue(m, exp, 25000); all.apply(m); assert.equal(readValue(m, exp), 65535);
 all.awake = false; writeValue(m, k, 3); all.apply(m); assert.equal(readValue(m, k), 3);
 const p = { ...knownCheats('marchen_veil', 0)[0], on: true }; all.set([p]); heap.fill(0, p.at, p.at + 4); all.apply(m); assert.equal(readValue(m, p), 0);
 heap[p.max] = 100; heap[p.at] = 20; all.apply(m); assert.equal(readValue(m, p), 100); assert.equal(knownCheats('Other', 0).length, 0);
+// the second Märchen Veil is another program than the first
+const veil = (t, b = 0) => knownCheats(t, b)[0]?.at;
+for (const t of ['Marchen_Veil_2_1986System_Sacom1_of_2_System_Disk', 'メルヘンヴェール2', 'メルヘンヴェールⅡ (Disk 1)', 'Marchen Veil II']) assert.equal(veil(t), 0xE044, t);
+for (const t of ['marchen_veil', 'メルヘンヴェール', 'Marchen Veil (1985)(Disk 2 of 2)', 'Marchen Veil 2 of 2', 'メルヘンヴェール1']) assert.equal(veil(t), 0xA912, t);
+assert.equal(veil('disk1', 0x096d0449), 0xE044); assert.equal(veil('disk1', 0xb4e50799), 0xA912);
+const q = { ...knownCheats('Marchen Veil 2', 0)[0], on: true }, gain = { at: q.gain }, put = (power, g) => { writeValue(m, q, power); writeValue(m, gain, g & 65535); all.apply(m); return readValue(m, gain) << 16 >> 16; };
+all.set([q]); writeValue(m, { at: q.max }, 0); assert.equal(put(500, -40), -40);                // its program is not there yet
+writeValue(m, { at: q.max }, 800); assert.deepEqual([put(0, 0), put(800, -200), put(640, 0), put(800, 800), put(300, 700)], [0, 0, 160, 800, 700]);
+assert.equal(heap[q.flag], 1);
 console.log('ok   cheats');

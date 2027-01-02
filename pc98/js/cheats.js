@@ -2,8 +2,14 @@
 // Disks are never changed. An address is that of the machine: below 0xA0000, or from 0x100000 on.
 const MAIN = 0xA0000, HIGH = 0x100000;
 
-/** Games whose place of the power is known: nothing to search. The word at `max` is the full power. */
+/**
+ * Games whose place of the power is known: nothing to search. The word at `max` is the full power.
+ * `gain`: what the game adds to the power at its next step, and draws. `flag`: a byte that is 1 while nothing kills.
+ * The second Märchen Veil comes first: the name of the first is in its name.
+ */
 const KNOWN = [
+    // max: the 800 in the program itself, so nothing is written before it is in the memory. flag: what six keys held down set.
+    { title: /(メルヘン[・\s]*(ヴェ|ベ|ヴ)ー?ル|m[aä]rchen[\s_-]*ve[ir]l)[\s_-]*(2|ii)(?![0-9a-z]|[\s_]*of)/i, boot: 0x096d0449, cheats: [{ id: 'power', name: '無敵（パワーが減らない）', at: 0xE044, max: 0x0BA9, gain: 0xE046, flag: 0xD21E }] },
     { title: /メルヘン[・\s]*(ヴェ|ベ|ヴ)ー?ル|m[aä]rchen[\s_-]*ve[ir]l/i, boot: 0xb4e50799, cheats: [{ id: 'power', name: '無敵（パワーが減らない）', at: 0xA912, max: 0xA914 }] },
     { title: /ドラゴン[・\s]*バスター|dragon[\s_-]*buster/i, boot: 0xa99cee8c, cheats: [{ id: 'power', name: '無敵（VITALITYが減らない）', at: 0x650E, max: 0x650C }] },
 ];
@@ -143,7 +149,14 @@ export class Cheats {
             if (!c.on) { this._seen.delete(c); continue; }
             if (c.max) {
                 const full = readValue(m, { at: c.max }), now = readValue(m, c);
-                if (full > 0 && full < 1000 && now < full) writeValue(m, c, full);
+                if (!(full > 0 && full < 1000)) continue;
+                if (c.gain) {
+                    // The game fills its gauge itself. At 0 it has not begun, or is reading what was saved.
+                    const at = { at: c.gain }, gain = readValue(m, at) << 16 >> 16;
+                    if (now > full) writeValue(m, c, full);          // below 0: more was lost in one step than there is
+                    else if (now > 0 && gain < full - now) writeValue(m, at, full - now);
+                    writeValue(m, { at: c.flag, size: 1 }, 1);
+                } else if (now < full) writeValue(m, c, full);
                 continue;
             }
             if (!this.awake) { this._seen.delete(c); continue; }
