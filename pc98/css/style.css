@@ -220,3 +220,5 @@ dialog.ask .hint { color: var(--dim); font-size: 13px; }
 /* Disks to delete are chosen: the sum stays in sight */
 #pick-disks { margin-bottom: 10px; } #sheet .item.pick { justify-content: flex-start; } .item.pick input { flex: none; } .item.pick span { min-width: 0; overflow-wrap: anywhere; } .item.pick:has(:disabled) { opacity: .55; }
 #pick-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--panel); border-top: 1px solid var(--accent); } #pick-bar[hidden] { display: none; } #pick-bar p { margin: 0 0 8px; } #pick-bar .buttons { margin: 0; } #pick-delete:disabled { opacity: .5; }
+/* Chosen for the next start, not in the drive yet */
+#drives p.next b { color: var(--accent); } #drives p.next small { display: block; color: var(--accent); font-size: 12px; } .item button.next { border-color: var(--accent); color: var(--accent); } #drives > button { margin-top: 8px; }

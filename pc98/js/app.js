@@ -266,6 +266,7 @@ function endSetup() {
 async function resetNow(help) {
     sound.start().catch(() => {});
     if (running && !trouble && !await ask(help ? 'リセットして、本体の設定メニューを開きますか？ セーブしていない続きは消えます。' : 'リセットしますか？ セーブしていない続きは消えます。')) return;
+    takeChosen();
     try { await boot(help); closeSheet(); } catch (e) { failed('起動できませんでした', e); return; }
     if (help) toast('設定メニュー：十字キーで選ぶ、Aで決定、Bで戻る');
 }
@@ -354,12 +355,43 @@ async function cdFor(id) {
     await cdBios();
     if (!isIa32(options.cpu)) { setOptions(PRESETS.find(([p]) => p === 'bx')[2]); fillSettings(); toast('CDのゲームなので、本体を「PC-9821・486（66MHz）」にしました', 5000); }
 }
-/** Start this disk: the first of a game in drive 1, and the next one in drive 2. */
+const chosen = new Map();       // drive ('hdd0') -> the disk that goes in with the next start
+const byHand = new Set();       // the drives that were filled by hand since the sheet was opened
+const cdBelongs = (hdd, cd) => { if (hdd) settings.cds = { ...settings.cds, [hdd]: cd }; };
+/** The machine starts anew: now the disks that were chosen for it go in. */
+function takeChosen() {
+    const { drives } = settings;
+    for (const [slot, id] of chosen) {
+        const kind = slot.slice(0, -1);
+        drives[kind] = drives[kind].map((v, i) => (i === +slot.slice(-1) ? id : v === id ? null : v));
+    }
+    if (chosen.has('cd0')) cdBelongs(drives.hdd[0], drives.cd[0]);
+    chosen.clear();
+    saveSettings();
+}
+/** Start with the drives just as they are. */
+async function startDrives() {
+    sound.start().catch(() => {});
+    if (running && !trouble && !await ask('今のゲームを終わって、選んだディスクで起動しますか？')) return;
+    takeChosen();
+    const { fdd, hdd } = settings.drives;
+    if (!fdd[0] && hdd[0]) await cdFor(hdd[0]);
+    saveSettings();
+    try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); }
+}
+/** Start this disk: the first of a game in drive 1, and the next one in drive 2. What was just put in by hand stays. */
 async function startDisk(kind, id) {
     sound.start().catch(() => {});
     if (running && !trouble && !await ask('今のゲームを終わって、このディスクで起動しますか？')) return;
+    takeChosen();
     const { drives } = settings;
-    if (kind === 'hdd') { drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]]; drives.fdd = [null, null]; await cdFor(id); } else {
+    if (kind === 'hdd') {
+        const together = drives.hdd[0] === id;
+        drives.hdd = [id, drives.hdd[1] === id ? null : drives.hdd[1]];
+        drives.fdd = drives.fdd.map((v, i) => (together && byHand.has(`fdd${i}`) ? v : null));
+        if (!drives.fdd[0]) await cdFor(id);
+    } else if (byHand.has('fdd1') && drives.fdd[1] && drives.fdd[1] !== id) drives.fdd = [id, drives.fdd[1]];
+    else {
         const all = (await store.all('disks')).filter(([, d]) => d.kind === 'fdd').sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
         const plain = plainTitle(all.find(([i]) => i === id)[1].name), set = plain ? all.filter(([, d]) => plainTitle(d.name) === plain).map(([i]) => i) : [];
         drives.fdd = [id, set[set.indexOf(id) + 1] || (set.includes(drives.fdd[1]) && drives.fdd[1] !== id ? drives.fdd[1] : null)];
@@ -756,53 +788,58 @@ async function showRoms() {
     $('rom-list').replaceChildren(...rows);
 }
 
-/** Some images need the other emulator, and that means to start again. */
-async function canTake(kind, id) {
-    const { file } = await store.get('disks', id);
+/** Does this disk go into the machine as it runs? A hard disk does not, and some images need the other emulator. */
+async function goesIn(kind, id) {
     const { core } = machine.setup;
-    if (kind === 'hdd' || (kind === 'cd' ? core === 'np21kai' : core !== 'np2' || !needsKai(file))) return true;
-    return ask('このイメージは「ネコ2kai」で読みます。本体を切り替えて再起動しますか？');
+    if (kind === 'cd') return core === 'np21kai';
+    return kind === 'fdd' && (core !== 'np2' || !needsKai((await store.get('disks', id)).file));
 }
+/** Put a disk in a drive. It never starts the machine: what does not go in now is kept for the next start. */
 async function insert(kind, drive, id) {
-    settings.drives[kind][drive] = id;
+    const slot = kind + drive, live = machine && running, { name } = await store.get('disks', id), label = DRIVES.find(([, k, i]) => k === kind && i === drive)[0];
     // one image, one drive
-    if (id) settings.drives[kind].forEach((v, i) => { if (v === id && i !== drive) settings.drives[kind][i] = null; });
-    if (kind === 'cd' && id && settings.drives.hdd[0]) settings.cds = { ...settings.cds, [settings.drives.hdd[0]]: id };
-    saveSettings();
-    const live = machine && running;
-    if (live && id && !(await canTake(kind, id))) {
-        settings.drives[kind][drive] = machine.slots[kind][drive];
-        saveSettings();
+    for (const [k, v] of chosen) if (v === id) chosen.delete(k);
+    byHand.add(slot);
+    if (live && !await goesIn(kind, id)) {
+        chosen.set(slot, id);
+        toast(`${label}に選びました：${name}。次に起動する時から使います。「▶ 起動」を押すと始まります`, 5000);
         refresh();
         return;
     }
-    if (!live || kind === 'hdd' || (kind === 'cd' && machine.setup.core !== 'np21kai') || (id && machine.setup.core === 'np2' && needsKai((await store.get('disks', id)).file))) {
-        if (!id && !live) { refresh(); return; }
-        await boot();
-        closeSheet();
+    chosen.delete(slot);
+    settings.drives[kind] = settings.drives[kind].map((v, i) => (i === drive ? id : v === id ? null : v));
+    if (kind === 'cd') cdBelongs(chosen.get('hdd0') || settings.drives.hdd[0], id);
+    saveSettings();
+    if (!live) {
+        $('again').hidden = true;       // it names what was there before
+        toast(`${label}に入れました：${name}。「▶ 起動」を押すと始まります`, 4000);
+        refresh();
         return;
     }
     await keepDisks();          // what was written last to a disk that goes out now
-    if (id) await loadDisk(machine, id);
-    if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh();
-        if (id && cdLess) {
+    await loadDisk(machine, id);
+    if (kind === 'cd') {
+        machine.setCd(id);
+        toast(`CDを入れました：${name}`);
+        refresh();
+        if (cdLess) {
             cdLess = false;
-            if (await ask('CDを入れました。起動する時にCDが要るゲームは、起動し直すと動きます。', ['起動し直す'], 'このまま続ける')) { await boot(); closeSheet(); }
+            if (await ask('CDを入れました。起動する時にCDが要るゲームは、起動し直すと動きます。', ['起動し直す'], 'このまま続ける')) { takeChosen(); await boot(); closeSheet(); }
         }
         return;
     }
     for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
-    if (id) machine.setFdd(drive, id);
-    if (id && drive === 0 && trouble === 'disk') { await boot(); closeSheet(); return; }     // it waits for a disk to start from
-    toast(id ? `FD${drive + 1}に入れました：${(await store.get('disks', id)).name}${drive === 0 ? '。このディスクで始める時は「起動」を押してください' : ''}` : `FD${drive + 1}から出しました`);
+    machine.setFdd(drive, id);
+    toast(`${label}に入れました：${name}${drive === 0 ? '。このディスクで始める時は「▶ 起動」を押してください' : ''}`);
     refresh();
 }
 const DRIVES = [['FD1', 'fdd', 0], ['FD2', 'fdd', 1], ['HD1', 'hdd', 0], ['HD2', 'hdd', 1], ['CD', 'cd', 0]];
 /** Take out what is in these drives (rows of DRIVES). The machine runs on, without a reset. */
 async function eject(drives) {
     if (busy) return;
+    const dropped = drives.filter(([, kind, i]) => chosen.delete(kind + i));
     const full = drives.filter(([, kind, i]) => settings.drives[kind][i]), live = machine && running;
-    if (!full.length) return;
+    if (!full.length) { if (dropped.length) refresh(); return; }
     const hdds = full.filter(([, kind]) => kind === 'hdd').map(([, , i]) => i);
     if (live && hdds.length && !await ask('ハードディスクも取り出しますか？ ハードディスクで動いているゲームは、続きが動かなくなります。')) return;
     if (live) {
@@ -957,6 +994,7 @@ async function putStateNow(s, own) {
     if (other) m.adopt(s, s.setup, use.setup, parts); else m.load(s);
     sound.midi.put(s.midi);
     sound.restoreModule();
+    chosen.clear();
     settings.drives = { fdd: [...m.slots.fdd], hdd: [...m.slots.hdd], cd: [...m.slots.cd] };
     await findGame(s.game);
     played = game;
@@ -1456,7 +1494,7 @@ function openSheet(page) {
     banner();
     refresh();
 }
-function closeSheet() { shownGame = null; $('sheet').hidden = true; controller.capture = null; banner(); }
+function closeSheet() { shownGame = null; byHand.clear(); $('sheet').hidden = true; controller.capture = null; banner(); }
 function toggleSheet(page) { if (!$('sheet').hidden && sheetPage === page) closeSheet(); else openSheet(page); }
 function refresh() { if (!$('sheet').hidden && pages[sheetPage]) Promise.resolve(pages[sheetPage]()).catch((e) => failed('表示できませんでした', e)); }
 for (const t of document.querySelectorAll('[data-tab]')) t.onclick = () => openSheet(t.dataset.tab);
@@ -1476,14 +1514,25 @@ async function showDisks() {
     if (machine) for (const d of machine.disks.values()) if (d.pages.size) changed.set(d.id, d.pages.size);
     const names = new Map(list.map(([id, d]) => [id, d.name]));
     $('drives').replaceChildren(...DRIVES.flatMap((drive) => {
-        const [label, kind, i] = drive, id = settings.drives[kind][i];
-        if (!id && kind !== 'fdd') return [];
+        const [label, kind, i] = drive, id = settings.drives[kind][i], next = chosen.get(kind + i), rows = [];
+        if (next) {
+            const p = el('p', '', { className: 'next' }), text = el('span', names.get(next));
+            text.append(el('small', '次に起動する時から'));
+            p.append(el('b', label), text, button('取り消す', () => { chosen.delete(kind + i); refresh(); }));
+            rows.push(p);
+        }
+        if (!id && (next || kind !== 'fdd')) return rows;
         const p = el('p');
         p.append(el('b', label), el('span', (id && names.get(id)) || '（空）'));
         if (id) p.append(button('⏏ イジェクト', () => eject([drive])));
-        return [p];
+        return [p, ...rows];
     }));
     if (Object.values(settings.drives).flat().filter(Boolean).length > 1) $('drives').append(button('⏏ まとめてイジェクト', () => eject(DRIVES)));
+    if (chosen.size || mainDisk(settings.drives)) {
+        const b = button(running ? '▶ この内容で起動し直す' : '▶ この内容で起動', startDrives);
+        if (chosen.size || !running) b.classList.add('primary');
+        $('drives').append(b);
+    }
     list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
     const box = $('disk-list');
     $('pick-disks').hidden = !!picked || !list.length;
@@ -1496,8 +1545,9 @@ async function showDisks() {
         const b = el('div', '', { className: 'buttons' });
         if (d.kind !== 'cd') b.append(button('▶ 起動', () => startDisk(d.kind, id)));
         for (let i = 0; i < (d.kind === 'cd' ? 1 : 2); i++) {
-            const inside = settings.drives[d.kind][i] === id;
-            b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return inside && running ? eject(DRIVES.filter(([, kind, n]) => kind === d.kind && n === i)) : insert(d.kind, i, id); }, inside));
+            const inside = settings.drives[d.kind][i] === id, next = chosen.get(d.kind + i) === id;
+            if (next) { b.append(Object.assign(button(`${d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`}（次）`, () => { chosen.delete(d.kind + i); refresh(); }), { className: 'next' })); continue; }
+            b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return inside ? eject(DRIVES.filter(([, kind, n]) => kind === d.kind && n === i)) : insert(d.kind, i, id); }, inside));
         }
         b.append(button('その他', () => { more.hidden = !more.hidden; }));
         const more = el('div', '', { className: 'buttons', hidden: true });
@@ -1534,6 +1584,7 @@ async function removeDisks(ids) {
     await store.write(list);
     const gone = new Set(ids);
     if (Object.values(settings.drives).flat().some((id) => gone.has(id))) $('again').hidden = true;
+    for (const [slot, id] of chosen) if (gone.has(id)) chosen.delete(slot);
     for (const kind of ['fdd', 'hdd', 'cd']) settings.drives[kind] = settings.drives[kind].map((v) => (gone.has(v) ? null : v));
     settings.games = Object.fromEntries(Object.entries(settings.games).filter(([id]) => !gone.has(id)));
     for (const id of ids) kept.delete(id);
@@ -1951,7 +2002,7 @@ $('blank-disk').onclick = async () => {
     new DataView(bytes.buffer).setUint32(28, 688, true);
     try { await addDiskFile(`${name}.d88`, bytes, 'fdd'); toast('作りました。ゲームやDOSの中でフォーマットして使います'); refresh(); } catch (e) { failed('作れませんでした', e); }
 };
-$('reset').onclick = async () => { sound.start().catch(() => {}); try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); } };
+$('reset').onclick = async () => { sound.start().catch(() => {}); takeChosen(); try { await boot(); closeSheet(); } catch (e) { failed('起動できませんでした', e); } };
 $('load-own').onclick = () => loadState(loadedOther.key, loadedOther.label, true);
 change('state-own', (e) => { settings.stateOwn = e.value === 'own'; });
 $('undo-load').onclick = async () => {
