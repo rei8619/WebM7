@@ -31,6 +31,15 @@
 #include "sound/fmboard.h"
 #include "sound/beep.h"
 #include "sound/tms3631.h"
+#include "sound/pcm86.h"
+#include "sound/cs4231.h"
+#if defined(SUPPORT_SOUND_SB16)
+#include "sound/ct1741.h"
+#include "cbus/ct1741io.h"
+#endif
+#if defined(SUPPORT_IDEIO)
+#include "cbus/ideio.h"
+#endif
 #include "w98state.h"
 
 #define API EMSCRIPTEN_KEEPALIVE
@@ -191,6 +200,17 @@ static int s_off;
 void taskmng_exit(void) { s_off = 1; }
 API int w98_poweroff(void) { int r = s_off; s_off = 0; return r; }
 API int w98_lamps(void) { int r = (int)w98_access; w98_access = 0; return r; }
+/* A tune of the CD or a stream of PCM is playing: a game reads the disk for it, so nothing may run faster. */
+API int w98_streaming(void) {
+#if defined(SUPPORT_IDEIO)
+	if (ideio.daplaying) return 1;
+#endif
+#if defined(SUPPORT_SOUND_SB16)
+	if (g_sb16.dsp_info.mode == CT1741_DSPMODE_DMA && g_sb16.dsp_info.dma.bufdatas > 8) return 1;
+#endif
+	if (cs4231.reg.iface & 1) return 1;
+	return (g_pcm86.fifo & 0x80) && g_pcm86.realbuf > g_pcm86.stepmask;
+}
 
 /* ---- settings: the page gives each value that it wants to be different */
 

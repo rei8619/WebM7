@@ -160,6 +160,8 @@ export class Machine {
     }
     poweredOff() { return !!this.mod._w98_poweroff(); }
     lamps() { return this.mod._w98_lamps(); }
+    /** A tune of the CD or a stream of PCM is playing. */
+    get streaming() { return !!this.mod._w98_streaming(); }
 
     // ---- input
 

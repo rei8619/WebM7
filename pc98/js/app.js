@@ -483,6 +483,7 @@ function loop(now) {
             if (options.cleanPcm) cleanPcm.apply(machine);
             if (setup) setupFrame();
             loading--;
+            const sounds = loading > 0 && machine.streaming;       // it reads for what is heard: back to the usual speed
             keys.frame();
             touchOut.frame();
             controllerOut.frame();
@@ -490,7 +491,8 @@ function loop(now) {
             sinceRewind += one / speed;
             made += one;
             clickEnds();
-            if (late) { owed = 0; break; }
+            if (sounds) loading = 0;
+            if (late || sounds) { owed = 0; break; }
         }
         draw();
         if (sinceRewind >= 0.25) { sinceRewind = 0; rewind.push(sound.midi.take()); }
@@ -510,7 +512,7 @@ function loop(now) {
 }
 function showLamps() {
     const bits = machine.lamps();
-    if (bits && options.quickload) loading = LOAD_FRAMES;
+    if (bits && options.quickload && !machine.streaming) loading = LOAD_FRAMES;
     for (const i of $('lamps').children) i.classList.toggle('on', !!(bits & i.dataset.lamp));
 }
 function setPaused(on) {

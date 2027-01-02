@@ -24,6 +24,7 @@
 #include "sound/fmboard.h"
 #include "sound/beep.h"
 #include "sound/tms3631.h"
+#include "sound/pcm86.h"
 #include "scrndraw.h"
 #include "palettes.h"
 #include "s98.h"
@@ -184,6 +185,8 @@ void sysmng_update(UINT update) { (void)update; }
 void sysmng_cpureset(void) {}
 API int w98_poweroff(void) { int r = s_off; s_off = 0; return r; }
 API int w98_lamps(void) { int r = (int)w98_access; w98_access = 0; return r; }
+/* A stream of PCM is playing: a game may read the disk for it, so nothing may run faster. */
+API int w98_streaming(void) { return (g_pcm86.cFifoCtrl & 0x80) && g_pcm86.nBufferCount > (SINT)g_pcm86.nStepMask; }
 
 /* ---- settings: the page gives each value that it wants to be different */
 
