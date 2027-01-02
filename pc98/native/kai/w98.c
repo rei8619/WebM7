@@ -401,7 +401,8 @@ API void w98_reset(void) {
 API const UINT8 *w98_text(void) { return mem + 0xa0000; }
 /* 0: find out, 1: always 8 colours, 2: as the program says (native/include/w98pal.h) */
 void w98pal_frame(void);
-void w98pal_reset(void);
+void w98pal_loading(void);
+void w98pal_loaded(void);
 void w98pal_want(int want);
 API void w98_colours(int want) { w98pal_want(want); }
 /* Games of 200 lines leave every other line of the screen empty. light: how bright those are, 0 to 255 (255 = as the line above). */
@@ -539,13 +540,14 @@ API void w98_state_prepare(void) {
 }
 API int w98_state_load(void) {
 	int r;
+	w98pal_loading();
 	statsave_load("@");		/* keeps the name */
 	r = statsave_load_d();
 	/* keys held are not part of the state, the locks are */
 	memset(keystat.ref, NKEYREF_NC, sizeof(keystat.ref));
 	keystat.ref[0x71] = keyctrl.capsref;
 	keystat.ref[0x72] = keyctrl.kanaref;
-	w98pal_reset();
+	w98pal_loaded();
 	w98_volumes();
 	scrndraw_redraw();
 	return r;

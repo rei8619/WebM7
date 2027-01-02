@@ -1,7 +1,10 @@
 ; A boot disk for the tests: a game for 8 colours on a machine that was left in the mode of 16.
 ; Key 4: turns 16 on and sets one for 8, over and over, as a flashing title does. Key 5: colours that count up, 3 black.
+; Key 6: palettes for 8 in every way: all ports or one, colours over 7, black ones, and 6A between.
+; Key 7: only the ports AC and AE.
 ; Key 1: sets a palette for 8 colours again. Key 2: one of 16. Key 3: for 8 and 16, one after the other.
 	bits 16
+	cpu 286
 	org 0
 	mov ax, cs
 	mov ds, ax
@@ -32,6 +35,10 @@ main:
 	je sixteen
 	cmp al, '4'
 	je flash
+	cmp al, '6'
+	je wild
+	cmp al, '7'
+	je two
 	cmp al, '5'
 	je count
 	cmp al, '3'
@@ -41,6 +48,58 @@ main:
 	call set8
 	call set16
 	jmp main
+two:
+	mov al, 0x13
+	out 0xac, al
+	mov al, 0x05
+	out 0xae, al
+	jmp main
+wild:				; a fixed row of random numbers: port, value
+	mov si, 1
+.again:
+	mov ax, si
+	mov cx, 25173
+	mul cx
+	add ax, 13849
+	mov si, ax
+	mov bl, ah
+	and bl, 15
+	mov al, ah
+	mov cl, 4
+	shr al, cl
+	mov bh, al		; 0 to 15
+	mov al, bh
+	shl al, cl
+	or al, bh		; the same twice
+	cmp bl, 3
+	jb .all
+	cmp bl, 5
+	jb .mode
+	cmp bl, 8
+	jb .low
+	and bl, 3		; one port
+	shl bl, 1
+	add bl, 0xa8
+	mov dl, bl
+	xor dh, dh
+	out dx, al
+	jmp .wait
+.low:
+	mov al, bh
+	and al, 7		; #3 and the others black
+.all:
+	out 0xa8, al
+	out 0xaa, al
+	out 0xac, al
+	out 0xae, al
+	jmp .wait
+.mode:
+	mov al, 1
+	out 0x6a, al
+.wait:
+	mov cx, 0x3000
+	loop $
+	jmp .again
 flash:
 	mov al, 1
 	out 0x6a, al

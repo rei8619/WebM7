@@ -8,22 +8,34 @@
 
 static int s_palwant = 0;			/* 0: find out, 1: always 8 colours, 2: as the program says */
 static UINT8 s_palreg[4], s_palgot, s_palauto, s_palwait;
+static UINT8 s_palseen;				/* ports written in the mode of 16 */
 static UINT8 s_palset[16][4];		/* numbers and their colours, in case it is for 16 after all */
 static UINT16 s_palnums;			/* which of them */
+static UINT8 s_palhigh, s_palknown;	/* more than 8 colours have; it is a program for 16 */
 
 static void IOOUTCALL gdc_o6a(UINT port, REG8 dat);
 
-static void w98pal_clear(void) { s_palgot = s_palwait = 0; s_palnums = 0; }
+static void w98pal_forget(void) { s_palnums = 0; s_palhigh = 0; }
+static void w98pal_clear(void) { s_palgot = s_palwait = s_palseen = s_palknown = 0; w98pal_forget(); }
 void w98pal_reset(void) { w98pal_clear(); s_palauto = 0; }
+/* Around the loading of a state, which resets the machine. What was found out stays when
+   the state has 8 colours: mostly it is one of the same game */
+static UINT8 s_palkeep;
+void w98pal_loading(void) { s_palkeep = s_palauto; }
+void w98pal_loaded(void) {
+	w98pal_clear();
+	s_palauto = (gdc.analog & (1 << GDCANALOG_16)) ? 0 : s_palkeep;
+}
 
 /* The BIOS may turn the 16 colours on with every palette: that would make the picture flicker between the two */
 static BOOL w98pal_keeps8(void) { return (s_palwant == 1) || ((s_palwant == 0) && s_palauto); }
 
 static void w98pal_to8(void) {
 	int		i;
+	UINT8	seen = s_palseen;
 
 	gdc_o6a(0x6a, 0);
-	for (i = 0; i < 4; i++) gdc_setdegpalpack(i, s_palreg[i]);
+	for (i = 0; i < 4; i++) if ((seen >> i) & 1) gdc_setdegpalpack(i, s_palreg[i]);
 	w98pal_clear();
 	s_palauto = 1;
 }
@@ -46,40 +58,40 @@ static void w98pal_to16(void) {
 		gdc_setanalogpal(n, offsetof(RGB32, p.b), s_palset[n][0]);
 	}
 	gdc.palnum = s_palreg[3];
-	s_palnums = 0xffff;
+	s_palknown = 1;
 }
 
 /* A write to one of the ports: 3 = A8, 1 = AA, 2 = AC, 0 = AE. TRUE: it is done */
 static BOOL w98pal_write(int reg, REG8 dat) {
 	REG8	num;
-	BOOL	high;
+	int		i, n;
 	BOOL	analog;
 
-	if (s_palwant || (gdc.analog & ~(1 << GDCANALOG_16))) return FALSE;
+	if (s_palwant || s_palknown || (gdc.analog & ~(1 << GDCANALOG_16))) return FALSE;
+	analog = (gdc.analog & (1 << GDCANALOG_16)) != 0;
 	s_palreg[reg] = (UINT8)dat;
+	s_palseen |= 1 << reg;
+	if ((dat > 15) && ((reg == 3) || !(dat & 0x88))) {
+		/* two colours in one: no number, and no level */
+		w98pal_forget();
+		s_palgot = 0;
+		if (analog && !(dat & 0x88) && !s_palwait) s_palwait = s_palauto ? 1 : W98PAL_WAIT;
+		return FALSE;
+	}
+	if (reg == 3) s_palgot = 0;			/* the number comes first */
 	s_palgot |= 1 << reg;
 	if (s_palgot != 15) return FALSE;
 	s_palgot = 0;
 	num = s_palreg[3];
-	analog = (gdc.analog & (1 << GDCANALOG_16)) != 0;
-	high = ((num | s_palreg[0] | s_palreg[1] | s_palreg[2]) & 0x88) != 0;	/* no colour of 8 has this */
-	if (num > 15) {
-		if (high) return FALSE;
-		if (!analog) {
-			s_palnums = 0;
-			return FALSE;
-		}
-		if (s_palnums == 0xffff) return FALSE;		/* it knows the 16 colours */
-		s_palwait = W98PAL_WAIT;
-		return FALSE;
-	}
-	/* a number, or 8 colours with a black #3 */
 	CopyMemory(s_palset[num], s_palreg, 4);
 	s_palnums |= 1 << num;
-	if (!high) return FALSE;
+	if ((num | s_palreg[0] | s_palreg[1] | s_palreg[2]) & 0x88) s_palhigh = 1;
+	for (i = n = 0; i < 16; i++) n += (s_palnums >> i) & 1;
+	/* several numbers, and more than 8 colours have: it is for 16. Cycling colours with a black #3 look like the numbers alone */
+	if ((n < 4) || !s_palhigh) return FALSE;
 	if (analog) {
-		s_palnums = 0xffff;
 		s_palwait = 0;
+		s_palknown = 1;
 		return FALSE;
 	}
 	if (!s_palauto) return FALSE;

@@ -19,8 +19,9 @@ async function start(want) {
     run(500);
     return { m, run, press, colours };
 }
-const K1 = 0x01, K2 = 0x02, K3 = 0x03, K4 = 0x04, K5 = 0x05;
+const K1 = 0x01, K2 = 0x02, K3 = 0x03, K4 = 0x04, K5 = 0x05, K6 = 0x06, K7 = 0x07;
 const EIGHT = ['0,0,0', '0,0,255', '255,0,0', '0,255,255', '0,255,0', '255,0,255', '255,255,0', '255,255,255'];
+const EIGHT0 = ['0,0,0', '0,0,255', '255,0,0', '255,0,255', '0,255,0', '0,255,255', '255,255,0', '255,255,255'];      // as the machine starts
 const SIXTEEN = EIGHT.map((_, n) => [15 - n, n, 5].map((v) => v * 17).join());
 
 const a = await start(0);
@@ -37,6 +38,18 @@ b.press(K2); assert.deepEqual(b.colours(), SIXTEEN);
 const f = await start(0);
 f.press(K1); f.press(K5); assert.deepEqual(f.colours(), ['0,0,0', '0,0,255', '255,0,0', '0,0,0', '0,255,0', '255,0,255', '255,255,0', '255,255,255'], 'small numbers are no palette of 16');
 f.press(K4); for (let i = 0; i < 120; i++) { f.run(1); assert.deepEqual(f.colours(), EIGHT, 'no flicker'); }
+
+// every change is seen at once, as on a machine that has only 8
+const w = [await start(0), await start(1)];
+for (const x of w) { x.press(K1); x.m.key(K6, true); x.run(3); x.m.key(K6, false); }
+const seen = new Set(); let wrong = 0;
+for (let i = 0; i < 1500; i++) { const [p, q] = w.map((x) => { x.run(1); return x.colours().join(' '); }); seen.add(q); if (p !== q) wrong++; }
+console.log('palettes', seen.size, 'wrong frames', wrong);
+assert(seen.size > 50); assert.equal(wrong, 0, 'no change is lost');
+
+const t = await start(0);
+t.press(K7); assert.deepEqual(t.colours(), EIGHT0.map((v, i) => ({ 2: EIGHT0[1], 6: EIGHT0[3], 4: EIGHT0[5] }[i] || v)), 'two ports are enough');
+const before = t.m.save(); t.m.load(before); t.press(K4, 5); assert.deepEqual(t.colours(), EIGHT, 'a state keeps what was found out');
 
 const c = await start(2);
 c.press(K1); assert.equal(c.colours()[7], [6, 3, 4].map((v) => v * 17).join(), 'as the program says: the fault of the old game');
