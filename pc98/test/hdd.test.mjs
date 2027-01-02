@@ -33,3 +33,16 @@ m2.load(before); assert.deepEqual(m2.diskBytes('h'), bytes());
 press(m2); assert.equal(m2.disks.get('h').pages.size, 1);
 const pages = [...m2.disks.get('h').pages.keys()];
 console.log(core, 'hdd ok, page', pages);
+// taken out while it runs: the machine goes on, writes nothing, and its states and a reset work
+const cellsOf = (mm) => mm.text().join('\n');
+press(m); const shown = cellsOf(m);
+m.ejectHdd([0]);
+assert.deepEqual([m.slots.hdd, m.disks.size], [[null, null], 0]);
+run(m, 60); assert.notEqual(cellsOf(m), shown, 'it runs on');
+press(m); const without = m.save();
+assert.equal(without.disks.length, 0);
+m.load(without); run(m, 60);
+m.addDisk('h', image, bytes(), after.disks[0].pages, after.disks[0].size); m.load(after); assert.deepEqual(m.diskBytes('h'), written, 'an older state puts it back');
+press(m); assert.equal(m.disks.get('h').pages.size, 1);
+m.ejectHdd([0]); m.reset(); run(m, 300);
+console.log(core, 'hdd taken out ok:', m.text().filter(Boolean).slice(0, 3));

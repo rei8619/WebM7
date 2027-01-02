@@ -742,12 +742,37 @@ async function insert(kind, drive, id) {
         closeSheet();
         return;
     }
+    await keepDisks();          // what was written last to a disk that goes out now
     if (id) await loadDisk(machine, id);
     if (kind === 'cd') { machine.setCd(id); toast(id ? `CDを入れました：${(await store.get('disks', id)).name}` : 'CDを出しました'); refresh(); return; }
     for (let i = 0; i < 2; i++) if (machine.slots.fdd[i] !== settings.drives.fdd[i] && settings.drives.fdd[i] === null) machine.setFdd(i, null);
     if (id) machine.setFdd(drive, id);
     if (id && drive === 0 && trouble === 'disk') { await boot(); closeSheet(); return; }     // it waits for a disk to start from
     toast(id ? `FD${drive + 1}に入れました：${(await store.get('disks', id)).name}${drive === 0 ? '。このディスクで始める時は「起動」を押してください' : ''}` : `FD${drive + 1}から出しました`);
+    refresh();
+}
+const DRIVES = [['FD1', 'fdd', 0], ['FD2', 'fdd', 1], ['HD1', 'hdd', 0], ['HD2', 'hdd', 1], ['CD', 'cd', 0]];
+/** Take out what is in these drives (rows of DRIVES). The machine runs on, without a reset. */
+async function eject(drives) {
+    if (busy) return;
+    const full = drives.filter(([, kind, i]) => settings.drives[kind][i]), live = machine && running;
+    if (!full.length) return;
+    const hdds = full.filter(([, kind]) => kind === 'hdd').map(([, , i]) => i);
+    if (live && hdds.length && !await ask('ハードディスクも取り出しますか？ ハードディスクで動いているゲームは、続きが動かなくなります。')) return;
+    if (live) {
+        await keepDisks();
+        keys.releaseAll();
+        if (hdds.length) { undo = snapshot(); undoText = '取り出す前に戻る'; }
+        for (const [, kind, i] of full) {
+            if (kind === 'fdd' && machine.slots.fdd[i]) machine.setFdd(i, null);
+            if (kind === 'cd' && machine.slots.cd[i]) machine.setCd(null);
+        }
+        machine.ejectHdd(hdds);
+    }
+    for (const [, kind, i] of full) settings.drives[kind][i] = null;
+    saveSettings();
+    if (!mainDisk(settings.drives)) $('again').hidden = true;
+    toast(`${full.map(([label]) => label).join('、')}から取り出しました${live && hdds.length ? '。「セーブ」の「取り出す前に戻る」で戻せます' : ''}`, live && hdds.length ? 5000 : 2500);
     refresh();
 }
 
@@ -836,7 +861,7 @@ async function keepLastAuto(tell) {
     } catch (e) { console.error(e); }
 }
 
-let busy = false, undo = null;
+let busy = false, undo = null, undoText = '';
 function busyWith(text) { busy = !!text; if (text) toast(text, 60000); else $('toast').hidden = true; }
 
 function snapshot() {
@@ -904,7 +929,7 @@ async function loadState(key, label) {
         busyWith('ロード中…');
         const before = machine && running && played !== undefined ? snapshot() : null;
         await putState({ ...s, main: await store.unpack(s.main) });
-        if (before) undo = before;
+        if (before) { undo = before; undoText = 'ロードする前に戻る'; }
         busyWith('');
         toast(/^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`);
         setPaused(false);
@@ -1373,13 +1398,15 @@ async function showDisks() {
     const [list, changed] = [await store.all('disks'), new Set()];
     for (const [id] of list) if ((machine && machine.disks.get(id)?.pages.size) || kept.get(id)?.pages.size) changed.add(id);
     const names = new Map(list.map(([id, d]) => [id, d.name]));
-    $('drives').replaceChildren(...[['FD1', 'fdd', 0], ['FD2', 'fdd', 1], ['HD1', 'hdd', 0], ['HD2', 'hdd', 1], ['CD', 'cd', 0]].flatMap(([label, kind, i]) => {
-        const id = settings.drives[kind][i];
+    $('drives').replaceChildren(...DRIVES.flatMap((drive) => {
+        const [label, kind, i] = drive, id = settings.drives[kind][i];
         if (!id && kind !== 'fdd') return [];
         const p = el('p');
         p.append(el('b', label), el('span', (id && names.get(id)) || '（空）'));
+        if (id) p.append(button('⏏ イジェクト', () => eject([drive])));
         return [p];
     }));
+    if (Object.values(settings.drives).flat().filter(Boolean).length > 1) $('drives').append(button('⏏ まとめてイジェクト', () => eject(DRIVES)));
     list.sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
     const box = $('disk-list');
     box.replaceChildren(...list.map(([id, d]) => {
@@ -1390,7 +1417,7 @@ async function showDisks() {
         if (d.kind !== 'cd') b.append(button('▶ 起動', () => startDisk(d.kind, id)));
         for (let i = 0; i < (d.kind === 'cd' ? 1 : 2); i++) {
             const inside = settings.drives[d.kind][i] === id;
-            b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return insert(d.kind, i, inside && running ? null : id); }, inside));
+            b.append(button(d.kind === 'cd' ? 'CD' : `${d.kind === 'hdd' ? 'HD' : 'FD'}${i + 1}`, () => { sound.start().catch(() => {}); return inside && running ? eject(DRIVES.filter(([, kind, n]) => kind === d.kind && n === i)) : insert(d.kind, i, id); }, inside));
         }
         b.append(button('その他', () => { more.hidden = !more.hidden; }));
         const more = el('div', '', { className: 'buttons', hidden: true });
@@ -1437,6 +1464,7 @@ async function exportDisk(id, d) {
 let shownGame = null;           // the game whose states are listed; null: the one now
 async function showStates() {
     $('undo-load').hidden = !undo;
+    $('undo-load').textContent = undoText;
     const now = stateGame(nowPlayed()), games = new Map([[now, { title: nowPlayed() ? nowPlayed().title : 'ディスクなし', slots: new Map(), time: Infinity }]]);
     for (const [key, info] of await store.all('stateinfo')) {
         const [g, slot] = typeof key === 'string' ? [OLD, key] : key;
@@ -1762,7 +1790,7 @@ $('reset').onclick = async () => { sound.start().catch(() => {}); try { await bo
 $('undo-load').onclick = async () => {
     const s = undo;
     undo = null;
-    try { await putState(s); setPaused(false); play(); toast('ロードする前に戻りました'); closeSheet(); } catch (e) { failed('戻せませんでした', e); }
+    try { await putState(s); setPaused(false); play(); toast('元に戻りました'); closeSheet(); } catch (e) { failed('戻せませんでした', e); }
 };
 $('pause').onclick = () => pauseButton();
 $('show-keyboard').onclick = () => showKeyboard($('keyboard').hidden);

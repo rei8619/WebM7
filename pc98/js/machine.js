@@ -298,6 +298,19 @@ export class Machine {
         this._bindHdd(drive);
         this._forget(old);
     }
+    /**
+     * Take hard disks out while the machine runs on. Only the load of a state closes and opens them,
+     * and one whose file is gone stays out: so it is a state of now, without those disks.
+     */
+    ejectHdd(drives) {
+        const out = drives.map((i) => this.slots.hdd[i]).filter(Boolean);
+        if (!out.length) return;
+        const state = this.save();
+        state.slots.hdd = state.slots.hdd.map((id) => (out.includes(id) ? null : id));
+        state.disks = state.disks.filter((d) => !out.includes(d.id));
+        for (const id of out) { this.mod.FS.unlink(this.disks.get(id).file); this.disks.delete(id); }
+        this.load(state);
+    }
     /** .hdd (Virtual98) is a SCSI disk, the other kinds are SASI or IDE. */
     _bindHdd(drive) {
         const id = this.slots.hdd[drive];
