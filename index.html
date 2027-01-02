@@ -1566,6 +1566,8 @@ import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIREC
          TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings, keepTouch } from './core/pads.js';
 import { Layouts } from './core/layout.js';
 import { LAYOUT_FM } from './core/layout_fm.js';
+import { endLostFingers, keepInPlace } from './core/touchfix.js';
+keepInPlace(endLostFingers());
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import { backupPanel } from './core/backup_panel.js';
 import {

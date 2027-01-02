@@ -14,6 +14,7 @@ import * as store from './store.js';
 import { backupPanel } from './backup_panel.js';
 import { Layouts } from './layout.js';
 import { LAYOUT98 } from './layout98.js';
+import { endLostFingers, keepInPlace } from './touchfix.js';
 
 const $ = (id) => document.getElementById(id);
 const base = import.meta.url;
@@ -34,7 +35,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 51;
+const VERSION = 52;
 
 // ---- messages
 
@@ -2137,6 +2138,7 @@ addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.l
 for (const type of ['touchend', 'pointerup', 'keydown', 'click']) {
     addEventListener(type, () => { if (running && !document.hidden) sound.tap().catch((e) => failed('音を出せません', e)); }, { passive: true });
 }
+keepInPlace(endLostFingers());
 // Phones may end a page in the background at any time: write everything now.
 document.addEventListener('visibilitychange', () => {
     last = performance.now();
