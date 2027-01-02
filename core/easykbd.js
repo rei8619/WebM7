@@ -144,11 +144,11 @@ export class KeyPopup {
     show(button, code, { main, img }) {
         if (!POPS.test(code) || !(main || img)) return;
         this.hide(button);
-        const pop = el('div', 'ek-pop', img ? '' : main);
+        const pop = el('div', `ek-pop${!img && main.length > 1 && !main.endsWith('\uFE0E') ? ' word' : ''}`, img ? '' : main);
         if (img) pop.append(Object.assign(new Image(), { src: img, alt: '' }));
         document.body.append(pop);
         const r = button.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
-        let x = r.left + r.width / 2 - w / 2, y = r.top - h - 10;
+        let x = r.left + r.width / 2 - w / 2, y = r.top - h - 4;
         if (y < 2) {        // no room above: beside the finger, toward the middle
             y = 2;
             x = r.left + r.width / 2 < innerWidth / 2 ? r.right + 24 : r.left - w - 24;

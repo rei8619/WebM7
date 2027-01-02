@@ -53,5 +53,6 @@
 .ek-split .ek-tab.small { order: 2; flex: 1 1 auto; }
 @media (max-height: 320px) { .ek-split .ek-key b { font-size: 18px; } .ek-split .ek-key.word b { font-size: 11px; } .ek-split .ek-tab { min-height: 28px; } }
 
-.ek-pop { position: fixed; z-index: 2000; box-sizing: border-box; min-width: 58px; height: 62px; padding: 0 10px; display: flex; align-items: center; justify-content: center; font: 700 36px/1 -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #14202c; background: #f4f7fa; border: 2px solid #2f6ea8; border-radius: 10px; box-shadow: 0 3px 12px #000a; pointer-events: none; }
-.ek-pop img { width: 40px; height: 40px; image-rendering: pixelated; }
+.ek-pop { position: fixed; z-index: 2000; box-sizing: border-box; min-width: 42px; height: 42px; padding: 0 6px; display: flex; align-items: center; justify-content: center; font: 700 28px/1 -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #14202c; background: #f4f7fa; border: 2px solid #2f6ea8; border-radius: 8px; box-shadow: 0 2px 6px #0008; pointer-events: none; }
+.ek-pop.word { font-size: 18px; }
+.ek-pop img { width: 32px; height: 32px; image-rendering: pixelated; }
