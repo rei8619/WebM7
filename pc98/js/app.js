@@ -199,6 +199,7 @@ let cdLess = false;             // started from a hard disk without a CD
 /** Switch on with what is in the drives. */
 async function boot(help = false) {
     await findGame();
+    await cdBios();
     const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
     played = undefined;
     for (const kind of ['hdd', 'cd', 'fdd']) {
@@ -328,6 +329,10 @@ async function showTrouble(text, offers) {
     $('trouble').replaceChildren(p, b);
     $('trouble').hidden = false;
 }
+/** A game with a CD starts with the BIOS that is built in: with one from an older machine, the music of a CD game was too fast. Only until it has settings of its own. */
+async function cdBios() {
+    if (game && !game.known && settings.drives.cd[0] && options.realBios !== false && await store.get('files', 'bios.rom')) setOptions({ realBios: false });
+}
 /** A game on a hard disk may need its CD as well: the one it had last time, or the one that the user picks. */
 async function cdFor(id) {
     const { drives } = settings, cds = (await store.all('disks')).filter(([, d]) => d.kind === 'cd').sort(([, a], [, b]) => (b.added || 0) - (a.added || 0)).slice(0, 6);
@@ -342,6 +347,7 @@ async function cdFor(id) {
     if (!cd) return;
     drives.cd = [cd];
     await findGame();
+    await cdBios();
     if (!isIa32(options.cpu)) { setOptions(PRESETS.find(([p]) => p === 'bx')[2]); fillSettings(); toast('CDのゲームなので、本体を「PC-9821・486（66MHz）」にしました', 5000); }
 }
 /** Start this disk: the first of a game in drive 1, and the next one in drive 2. */
