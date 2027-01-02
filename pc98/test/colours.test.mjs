@@ -19,7 +19,7 @@ async function start(want, more = {}) {
     run(500);
     return { m, run, press, colours };
 }
-const K1 = 0x01, K2 = 0x02, K3 = 0x03, K4 = 0x04, K5 = 0x05, K6 = 0x06, K7 = 0x07;
+const K1 = 0x01, K2 = 0x02, K3 = 0x03, K4 = 0x04, K5 = 0x05, K6 = 0x06, K7 = 0x07, K8 = 0x08;
 const EIGHT = ['0,0,0', '0,0,255', '255,0,0', '0,255,255', '0,255,0', '255,0,255', '255,255,0', '255,255,255'];
 const EIGHT0 = ['0,0,0', '0,0,255', '255,0,0', '255,0,255', '0,255,0', '0,255,255', '255,255,0', '255,255,255'];      // as the machine starts
 const SIXTEEN = EIGHT.map((_, n) => [15 - n, n, 5].map((v) => v * 17).join());
@@ -57,7 +57,12 @@ c.m.setColours(1); c.run(2); c.press(K1); assert.deepEqual(c.colours(), EIGHT, '
 // a state from before, with the fault in it
 c.m.setColours(2); c.m.reset(); c.run(500); c.press(K1);
 const old = c.m.save();
-c.m.setColours(0); c.m.load(old); c.press(K1); assert.deepEqual(c.colours(), EIGHT, 'the next palette puts an old state right');
+for (const want of [0, 1]) {
+    c.m.setColours(want); c.m.load(old); c.run(2); assert.deepEqual(c.colours(), EIGHT, 'an old state is put right at once');
+    c.press(K8); assert.deepEqual(c.colours(), EIGHT.with(4, '0,255,255'), 'and its colours go on changing');
+}
+c.m.setColours(2); c.m.load(old); c.run(2); assert.notDeepEqual(c.colours(), EIGHT);
+c.press(K2); const real = c.m.save(); c.m.setColours(0); c.m.load(real); c.run(30); assert.deepEqual(c.colours(), SIXTEEN, 'a state with 16 stays so');
 
 // a machine without the board of 16, as configOf() makes it
 const { configOf, MACHINE_DEFAULTS } = await import('../js/config.js');

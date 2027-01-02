@@ -22,10 +22,6 @@ void w98pal_reset(void) { w98pal_clear(); s_palauto = 0; }
    the state has 8 colours: mostly it is one of the same game */
 static UINT8 s_palkeep;
 void w98pal_loading(void) { s_palkeep = s_palauto; }
-void w98pal_loaded(void) {
-	w98pal_clear();
-	s_palauto = (gdc.analog & (1 << GDCANALOG_16)) ? 0 : s_palkeep;
-}
 
 /* The BIOS may turn the 16 colours on with every palette: that would make the picture flicker between the two */
 static BOOL w98pal_keeps8(void) { return (s_palwant == 1) || ((s_palwant == 0) && s_palauto); }
@@ -97,6 +93,37 @@ static BOOL w98pal_write(int reg, REG8 dat) {
 	if (!s_palauto) return FALSE;
 	w98pal_to16();
 	return TRUE;
+}
+
+void w98pal_loaded(void) {
+	REG8	num = (REG8)gdc.palnum;
+	BOOL	old;
+	int		i;
+
+	w98pal_clear();
+	if (!(gdc.analog & (1 << GDCANALOG_16))) {
+		s_palauto = s_palkeep;
+		return;
+	}
+	s_palauto = 0;
+	if (gdc.analog & ~(1 << GDCANALOG_16)) return;
+	/* A state with the wrong colours in it: the last "number" was two colours. The game may go on with
+	   writes that do not show it any more. The entry it pointed to has the other colours */
+	old = (num > 15) && !(num & 0x88);
+	for (i = 8; i < 16; i++) {		/* and no palette of 16 was set */
+		if ((((gdc.anapal[i].p.g & 15) << 8) | ((gdc.anapal[i].p.r & 15) << 4) | (gdc.anapal[i].p.b & 15)) != defanapal[i]) old = FALSE;
+	}
+	if (!((s_palwant == 1) || ((s_palwant == 0) && old))) return;
+	if (old) {
+		s_palreg[3] = num;
+		s_palreg[1] = gdc.anapal[num & 15].p.g;
+		s_palreg[2] = gdc.anapal[num & 15].p.r;
+		s_palreg[0] = gdc.anapal[num & 15].p.b;
+		if (s_palreg[1] < 16) s_palreg[1] |= 0x10;		/* only a level: #1 and #2 as usual */
+		if (s_palreg[2] < 16) s_palreg[2] |= 0x20;
+		s_palseen = 15;
+	}
+	w98pal_to8();
 }
 
 /* Once a frame */

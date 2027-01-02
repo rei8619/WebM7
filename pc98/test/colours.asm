@@ -1,7 +1,7 @@
 ; A boot disk for the tests: a game for 8 colours on a machine that was left in the mode of 16.
 ; Key 4: turns 16 on and sets one for 8, over and over, as a flashing title does. Key 5: colours that count up, 3 black.
 ; Key 6: palettes for 8 in every way: all ports or one, colours over 7, black ones, and 6A between.
-; Key 7: only the ports AC and AE.
+; Key 7: only the ports AC and AE. Key 8: only AE, with 4 in light blue: nothing in it shows that it is for 8.
 ; Key 1: sets a palette for 8 colours again. Key 2: one of 16. Key 3: for 8 and 16, one after the other.
 	bits 16
 	cpu 286
@@ -39,6 +39,8 @@ main:
 	je wild
 	cmp al, '7'
 	je two
+	cmp al, '8'
+	je one
 	cmp al, '5'
 	je count
 	cmp al, '3'
@@ -47,6 +49,10 @@ main:
 	out 0x6a, al
 	call set8
 	call set16
+	jmp main
+one:
+	mov al, 5
+	out 0xae, al
 	jmp main
 two:
 	mov al, 0x13
