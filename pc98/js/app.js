@@ -35,7 +35,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 56;
+const VERSION = 57;
 
 // ---- messages
 
@@ -509,7 +509,7 @@ function begin(eat) {
 function goOn() { if (standing) { standing = ''; pauseLooks(); } }
 /** The game waits while a menu is open. Not behind the page of the sound: that is set by ear. */
 const inMenu = () => !$('sheet').hidden && sheetPage !== 'midi';
-const stopped = () => !!(paused || standing || inMenu() || busy || asking || (layouts && layouts.editing));
+const stopped = () => !!(paused || standing || inMenu() || busy || asking || (layouts && layouts.busy));
 function loop(now) {
     if (!running || !machine) { running = false; return; }
     requestAnimationFrame(loop);

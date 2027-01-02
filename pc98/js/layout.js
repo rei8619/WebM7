@@ -315,7 +315,7 @@ export class Layouts {
     }
     _reset() { this.letGo(); this.host.reset(); }
     /** Ask before something that cannot be undone. */
-    sure(text, yes, act) { this._sheet(yes, el('p', '', text), tap(yes, () => { this.close(); act(); }, 'dk-main'), tap('やめる', () => this.close())); document.body.classList.add('dk-asking'); }
+    sure(text, yes, act) { this._sheet(yes, el('p', '', text), tap(yes, () => { this.close(); act(); }, 'dk-main'), tap('やめる', () => this.close())); }
     _showBar(note = '', ms = 4000) {
         this._barNote.textContent = note;
         this._barShape.textContent = `縦横比：${this.store.full.dots ? 'ドットのまま' : '実機（4:3）'}`;
@@ -449,9 +449,12 @@ export class Layouts {
         box.addEventListener('click', (e) => { if (e.target === box) this.close(); });
         document.body.append(box);
         this._open = box;
+        document.body.classList.add('dk-open');      // the game stands still
         return inner;
     }
-    close() { if (this._open) this._open.remove(); this._open = null; document.body.classList.remove('dk-asking'); }
+    close() { if (this._open) this._open.remove(); this._open = null; document.body.classList.remove('dk-open'); }
+    /** The game is to stand still: something is chosen or changed here. */
+    get busy() { return this.editing || !!this._open; }
     _picture(parts) {
         const box = el('span', `dk-mini dk-${this.shape}`);
         for (const p of [...parts].sort((a, b) => (b.t === 'screen') - (a.t === 'screen'))) {

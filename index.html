@@ -6130,7 +6130,7 @@ let waitForPress, endWaitForPress;
     const update = () => {
         // 広い画面ではメニューは出したままなので、止めない
         const menu = drawer.classList.contains('drawer-open') && getComputedStyle(drawerOverlay).display !== 'none';
-        menuOpen = menu || modals.some((m) => m.classList.contains('open')) || /\b(deck-edit|dk-asking)\b/.test(document.body.className);
+        menuOpen = menu || modals.some((m) => m.classList.contains('open')) || /\b(deck-edit|dk-open)\b/.test(document.body.className);
         apply();
     };
     // ロードと巻き戻しのあと、何か押されるまで待つ（設定で選んだときだけ）
