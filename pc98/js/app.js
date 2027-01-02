@@ -34,7 +34,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 50;
+const VERSION = 51;
 
 // ---- messages
 
@@ -1418,7 +1418,7 @@ for (const b of document.querySelectorAll('[data-hold]')) {
 }
 for (const b of document.querySelectorAll('[data-tap]')) b.onclick = () => command(b.dataset.tap, true, b);
 
-const kbd = softKeyboard($('keyboard'), keys, { settings, save: saveSettings, onHide: () => showKeyboard(false), toPad: () => useControls('pad') });
+const kbd = softKeyboard($('keyboard'), keys, { settings, save: saveSettings, onHide: () => showKeyboard(false), toPad: () => useControls('pad'), toFull: () => layouts.setFull(true) });
 function showKeyboard(on) {
     if (!on) kbd.release();
     $('keyboard').hidden = !on;
@@ -1891,6 +1891,7 @@ layouts = new Layouts({
     views: Object.entries(VIEWS), view: () => settings.view, setView: (v) => { settings.view = v; saveSettings(); viewed(); },
     start: () => (settings.mousing ? 'mouse' : 'pad'),
     back: () => showKeyboard(false),
+    keyboard: () => showKeyboard(true),
     dots: () => plain.width / plain.height,
     wide: (on) => { if (on !== !!document.fullscreenElement && document.fullscreenEnabled) Promise.resolve(on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {}); },
     show: () => viewed(),

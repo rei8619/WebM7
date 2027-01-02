@@ -228,6 +228,7 @@ export class Layouts {
         if (this.editing) this._frames();
     }
     choose(id) {
+        this._keys = false;
         if (this.full) this.setFull(false);
         this.letGo();
         if (this._away && id) this.host.back();
@@ -249,13 +250,17 @@ export class Layouts {
 
     /** `auto`: a controller came, not a touch. */
     setFull(on, auto = false) {
-        if (on === this.full) return;
+        const keys = on && !!this._away;
+        if (on === this.full && !keys) return;
         this.letGo();
         this.close();
-        if (on && this._away) this.host.back();
+        if (keys) this.host.back();
+        const again = !on && this._keys;
+        this._keys = keys;          // the keyboard was there: it comes back with the other buttons
         this.full = on;
         if (!auto || !on) this.host.wide(on);
         this.update();
+        if (again && !this._away) this.host.keyboard();
         if (on) this._showBar('画面を触ると、このボタンが出ます', 6000);
     }
     /** A game controller came or went. */

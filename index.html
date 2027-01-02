@@ -6649,6 +6649,7 @@ let showTouchPad;
         views: Object.entries(NAMES), view: () => view, setView,
         start: () => 'pad',
         back: () => { if (!softKbd.hidden) { byId('mobileKbdBtn').click(); layouts.setAway(false); } },
+        keyboard: () => { if (softKbd.hidden) { byId('mobileKbdBtn').click(); layouts.setAway(true); } },
         dots: () => 1.6,
         wide: (on) => { if (_fsEnabled && on !== !!_getFullscreenElement()) (on ? _requestFullscreen(document.documentElement) : _exitFullscreen())?.catch?.(() => {}); },
         show: (on) => { decked = on; apply(); },

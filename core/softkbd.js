@@ -277,7 +277,7 @@ class SoftKeyboard {
         closeBtn.addEventListener('contextmenu', e => e.preventDefault());
         el.appendChild(closeBtn);
         if (this._shape()) {
-            const bar = keyboardBar([...(this._portrait ? [this._padButton()] : []), { text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => this._choose(EASY_PREF, 'easy') }]);
+            const bar = keyboardBar([...(this._portrait ? [this._padButton()] : []), { text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => this._choose(EASY_PREF, 'easy') }, this._fullButton()]);
             bar.classList.add('skb-bar');
             el.appendChild(bar);
         }
@@ -362,6 +362,10 @@ class SoftKeyboard {
         return { text: '\u{1F3AE} パッド', title: 'ゲームパッドに切り替える', cls: 'pad', act: () => document.getElementById('mobilePadBtn').click() };
     }
 
+    _fullButton() {
+        return { text: this._portrait ? '最大' : '最大画面', title: 'ボタンを消して、ゲーム画面を最大にする', act: () => document.getElementById('tallFullBtn').click() };
+    }
+
     /** The keyboard with big keys. */
     _buildEasy() {
         const el = this._container, split = this._shown.includes('wide');
@@ -377,6 +381,7 @@ class SoftKeyboard {
             ...PAGES.map(([id, text]) => ({ text, on: id === page, act: () => this._choose(PAGE_PREF, id) })),
             ...(split ? [this._padButton()] : []),
             { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => this._choose(EASY_PREF, 'full') },
+            { ...this._fullButton(), cls: 'small' },
             { text: split ? '閉じる' : '\u00D7', title: 'キーボードを閉じる', cls: 'small', act: () => this._close() },
         ]);
         const { box, keys } = buildEasy(easyMachine(this._shown.endsWith('av')), page, split, bar, (b, code) => {

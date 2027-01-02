@@ -168,9 +168,9 @@ const kanaMark = (c) => (c === 'ﾞ' ? '゛' : c === 'ﾟ' ? '゜' : c.normalize
 /**
  * Build the keyboard in `box`. SHIFT, CTRL and GRPH stay down until the next key.
  * `settings` keeps kbdFull (all keys at once on a phone too) and kbdPage; `save`
- * is called when they change, `toPad` to go to the pad.
+ * is called when they change, `toPad` to go to the pad, `toFull` to the picture alone.
  */
-export function softKeyboard(box, keys, { settings, save, onHide, toPad }) {
+export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull }) {
     const sticky = new Map(), held = new Map(), pop = new KeyPopup();
     let locks = new Map(), easy = null, shape = '', bits = 0, ten = false, romaji = null;
     const kana = () => !!(bits & 2) && !keys.romaji.enabled;
@@ -236,7 +236,8 @@ export function softKeyboard(box, keys, { settings, save, onHide, toPad }) {
                 ...(split ? [] : [PAD]),
                 ...PAGES.map(([id, text]) => ({ text: split ? text : text.replace('数字・', '数・'), on: id === page, act: () => change({ kbdPage: id }) })),
                 ...(split ? [{ ...PAD, text: '🎮 パッド' }] : []),
-                romajiButton, { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => change({ kbdFull: true }) }, close(split ? '閉じる' : '×'),
+                romajiButton, { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => change({ kbdFull: true }) },
+                ...(split ? [{ text: '最大画面', title: 'ボタンを消して、ゲーム画面を最大にする', cls: 'small', act: () => toFull() }] : []), close(split ? '閉じる' : '×'),
             ]);
             const made = buildEasy(EASY, page, split, bar, attach);
             easy = made.keys;
