@@ -202,6 +202,7 @@ const inTurn = (work) => { const done = turns.then(work); turns = done.catch(() 
 /** Switch on with what is in the drives. */
 const boot = (help = false) => inTurn(() => bootNow(help));
 async function bootNow(help) {
+    if (loadedOther) loadedOther.frames = 0;
     await findGame();
     await cdBios();
     const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
@@ -518,6 +519,7 @@ function loop(now) {
             cheats.apply(machine);
             if (options.cleanPcm) cleanPcm.apply(machine);
             if (setup) setupFrame();
+            if (loadedOther && loadedOther.frames) watchLoaded();
             loading--;
             const sounds = loading > 0 && machine.streaming;       // it reads for what is heard: back to the usual speed
             keys.frame();
@@ -981,6 +983,7 @@ async function autoSave(soft) {
 /** own: with the settings that it was saved with. Else with those of now, as far as its program can. Returns what went back and if the machine is another. */
 const putState = (s, own = true) => inTurn(() => putStateNow(s, own));
 async function putStateNow(s, own) {
+    if (loadedOther) loadedOther.frames = 0;
     if (s.version !== STATE_VERSION) throw new Error('古い形式のセーブです');
     const now = own ? null : optionsNow(s.game), files = now && (await Promise.all(s.disks.map((d) => store.get('disks', d.id)))).filter(Boolean).map((d) => d.file);
     const use = now ? settingsForState(s.options, s.setup, now, files) : { options: s.options, setup: s.setup, back: [] };
@@ -1016,8 +1019,17 @@ function optionsNow(g) {
     const own = g && (settings.games[g.id] || Object.values(settings.games).find((x) => g.plain && x.plain === g.plain));
     return own ? own.machine : null;
 }
-let loadedOther = null;             // { key, label } of a state that was loaded with other settings than its own
-async function loadState(key, label, own = !!settings.stateOwn) {
+let loadedOther = null;         // { key, label, frames } of a state that was loaded with other settings than its own; frames: how long it is watched
+/** The machine counts its memory: it has just been started, or has started over by itself. */
+const startsOver = () => machine.text().slice(0, 3).some((r) => /^MEMORY\s+\d+KB/.test(r));
+/** A game that did not bear the other settings and started over goes on with its own ones. */
+function watchLoaded() {
+    if (--loadedOther.frames % 20 || !startsOver()) return;
+    const { key, label } = loadedOther;
+    loadedOther = null;
+    loadState(key, label, true, '今の設定では再起動したので、セーブした時の設定でロードし直しました');
+}
+async function loadState(key, label, own = !!settings.stateOwn, why = '') {
     if (busy) return;
     sound.start().catch(() => {});
     try {
@@ -1035,11 +1047,12 @@ async function loadState(key, label, own = !!settings.stateOwn) {
             done = await putState(whole);
             done.back = ['本体の設定'];
         }
-        loadedOther = done.other ? { key: key[1] === 'auto' ? [key[0], 'last'] : key, label } : null;
-        if (before) { undo = before; undoText = 'ロードする前に戻る'; }
+        loadedOther = done.other ? { key: key[1] === 'auto' ? [key[0], 'last'] : key, label, frames: startsOver() ? 0 : 900 } : null;
+        if (before && !why) { undo = before; undoText = 'ロードする前に戻る'; }
         busyWith('');
         const said = /^自動/.test(label) ? '続きから始めます' : `${label}をロードしました`;
-        if (done.back.length) toast(`${said}。${done.back.join('・')}は、形が合わないのでセーブした時のままです`, 5000);
+        if (why) toast(why, 6000);
+        else if (done.back.length) toast(`${said}。${done.back.join('・')}は、替えると続きが動かないので、セーブした時のままです`, 5000);
         else if (done.other) toast(`${said}（今の設定）。止まったら「セーブ」の「セーブした時の設定でロードし直す」へ`, 5000);
         else toast(said);
         setPaused(false);

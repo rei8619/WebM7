@@ -10,7 +10,7 @@ const create = async ({ core, noBios, ...config }) => {
     return m;
 };
 const peak = (m) => { let p = 0; for (let i = 0; i < 100; i++) { m.frame(false); for (const v of m.pcm) p = Math.max(p, Math.abs(v)); } return p; };
-const changes = [{}, { mhz: 5 }, { mhz: 33 }, { mhz: 8 }, { engine: 'fmgen' }, { memory: 8 }, { memory: 1 }, { cpu: 'v30' }, { board: 2 }, { board: 6 }, { realBios: false }, { cpu: '486dx', back: 'CPU' }, { board: 0, silent: true }];
+const changes = [{}, { mhz: 5 }, { mhz: 33 }, { mhz: 8 }, { engine: 'fmgen' }, { memory: 8 }, { memory: 1, back: 'メモリ' }, { cpu: 'v30' }, { board: 2 }, { board: 6 }, { realBios: false }, { cpu: '486dx', back: 'CPU' }, { board: 0, silent: true }];
 for (const base of [{}, { engine: 'fmgen' }, { emulator: 'kai' }, { cpu: '486dx', mhz: 66 }]) {
     const old = { ...MACHINE_DEFAULTS, ...base }, from = configOf(old, ['f.xdf']), m = await create(from);
     m.setFdd(0, 'f');

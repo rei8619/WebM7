@@ -131,11 +131,14 @@ export function settingsForState(saved, from, now, files) {
         const options = { ...MACHINE_DEFAULTS, ...now };
         for (const [key] of set) options[key] = old[key];
         if (set.some(([key]) => key === 'board')) options.sound = old.sound;
+        // Less memory takes away what the system and the game have in it: the machine would start over
+        const less = options.memory < old.memory;
+        if (less) options.memory = old.memory;
         const setup = { ...configOf(options, files) };
         if (setup.core !== from.core) continue;
         Object.assign(setup, clockOn(from.clk_base, options.mhz));
         if (from.core === 'np2' && setup.clk_mult > 32) continue;
-        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label) };
+        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label).concat(less ? 'メモリ' : []) };
     }
     return { options: old, setup: from, back: ['本体'] };
 }
@@ -148,7 +151,7 @@ export function partsChanged(from, to) {
     return (other('noBios') ? 1 : 0)
         | (other('SNDboard', 'SNDnoROM', ...Object.keys({ ...from, ...to }).filter((k) => /^opt(26|86|SP|118|wss|sb16)/.test(k))) ? 2 : 0)
         | (other('cpu_fami', 'cpu_mode', 'cpu_step', 'cpu_feat') || (from.DIPswtch[2] ^ to.DIPswtch[2]) & 0x80 ? 4 : 0)
-        | (extra(from) !== extra(to) ? 8 : 0) | (other('optMPU98', 'USEMPU98') ? 16 : 0) | (other('DIPswtch', 'MEMswtch') ? 32 : 0)
+        | (extra(from) < extra(to) ? 8 : 0) | (other('optMPU98', 'USEMPU98') ? 16 : 0) | (other('DIPswtch', 'MEMswtch') ? 32 : 0)
         | (other('SNDboard') ? both(64, /^opt86/, '86') | both(128, /^opt(118|wss)/, '118', 'wss') | both(256, /^optsb16/, 'sb16') : 0);
 }
 
