@@ -13,7 +13,7 @@
 
 /** id, name, what it is made of: keys (a list that the user can change), rows (a fixed block), or its own kind. */
 export const PARTS = [
-    ['bar', '配置・メニュー', 'bar', 0.2, 0.16], ['screen', 'ゲーム画面', 'screen', 0.6, 0.76],
+    ['bar', '配置・メニュー・リセット', 'bar', 0.2, 0.16], ['screen', 'ゲーム画面', 'screen', 0.6, 0.76],
     ['mouse', 'マウスパッド', 'mouse', 0.24, 0.5], ['mbtn', 'マウスボタン', 'mbtn', 0.2, 0.3],
     ['pad', '十字キー', 'pad', 0.2, 0.46], ['abtn', 'パッドのA・Bボタン', 'abtn', 0.2, 0.46], ['small', 'パッドの小ボタン', 'small', 0.2, 0.3],
     ['arrows', '矢印キー', 'rows', 0.2, 0.32], ['ten', 'テンキーと周辺', 'rows', 0.28, 0.7], ['letters', '文字キー', 'rows', 0.6, 0.42],
@@ -45,15 +45,15 @@ export const TEMPLATES = {
             ['bar', 0.8, 0, 0.2, 0.16], ['mouse', 0.72, 0.4, 0.28, 0.6]),
     },
     tall: {
-        mouse: made('マウス中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.69, 0.075], ['bar', 0.7, 0.39, 0.3, 0.075],
+        mouse: made('マウス中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.64, 0.075], ['bar', 0.65, 0.39, 0.35, 0.075],
             ['game', 0, 0.47, 1, 0.075], ['mouse', 0, 0.55, 1, 0.31], ['mbtn', 0, 0.865, 1, 0.135]),
-        mousekey: made('マウス＋キーボード', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.69, 0.075], ['bar', 0.7, 0.39, 0.3, 0.075],
+        mousekey: made('マウス＋キーボード', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.64, 0.075], ['bar', 0.65, 0.39, 0.35, 0.075],
             ['special', 0, 0.47, 1, 0.075], ['mbtn', 0, 0.55, 0.27, 0.17], ['mouse', 0.28, 0.55, 0.72, 0.17], ['letters', 0, 0.725, 1, 0.275]),
-        padmouse: made('パッド＋マウス', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.69, 0.075], ['bar', 0.7, 0.39, 0.3, 0.075],
+        padmouse: made('パッド＋マウス', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.64, 0.075], ['bar', 0.65, 0.39, 0.35, 0.075],
             ['small', 0, 0.47, 1, 0.075], ['mbtn', 0, 0.55, 0.27, 0.17], ['mouse', 0.28, 0.55, 0.72, 0.17], ['pad', 0, 0.73, 0.48, 0.27], ['abtn', 0.52, 0.73, 0.48, 0.27]),
-        pad: made('パッド中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.69, 0.075], ['bar', 0.7, 0.39, 0.3, 0.075],
+        pad: made('パッド中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.64, 0.075], ['bar', 0.65, 0.39, 0.35, 0.075],
             ['small', 0, 0.47, 1, 0.075], ['pad', 0, 0.58, 0.48, 0.42], ['abtn', 0.52, 0.58, 0.48, 0.42]),
-        ten: made('テンキー中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.69, 0.075], ['bar', 0.7, 0.39, 0.3, 0.075],
+        ten: made('テンキー中心', 100, ['screen', 0, 0, 1, 0.38], ['sys', 0, 0.39, 0.64, 0.075], ['bar', 0.65, 0.39, 0.35, 0.075],
             ['game', 0, 0.47, 1, 0.075], ['edit', 0, 0.55, 0.39, 0.19], ['arrows', 0, 0.75, 0.39, 0.25], ['ten', 0.4, 0.55, 0.6, 0.45]),
     },
 };
@@ -165,7 +165,7 @@ const PLAIN = [['', '標準']];
  *   game()       the name of the game now, or ''
  *   back()       put the whole keyboard away, which was shown in place of the parts
  *   dots()       width / height of the picture in dots; wide(on): the browser's own full screen, may do nothing
- *   show(on), pause(on), menu(), load(), save(store)
+ *   show(on), pause(on), menu(), reset() which asks first, load(), save(store)
  */
 export class Layouts {
     constructor(host) {
@@ -280,10 +280,14 @@ export class Layouts {
         const buttons = [tap('元の画面に戻る', () => this.setFull(false), 'dk-main'), tap('セーブ', once('cmd:quicksave')), tap('ロード', once('cmd:quickload')),
             tap('メニュー', () => host.menu()), this._barShape];
         if (document.fullscreenEnabled) buttons.push(tap('ブラウザも全画面', () => { host.wide(!document.fullscreenElement); this._showBar(); }));
+        buttons.push(tap('リセット', () => this._reset(), 'dk-reset'));
         this.bar.append(...buttons, this._barNote);
         this.root.append(this.bar, this.dots);
         document.addEventListener('pointerdown', (e) => { if (this.full && !this.bar.contains(e.target)) this._showBar(); }, true);
     }
+    _reset() { this.letGo(); this.host.reset(); }
+    /** Ask before something that cannot be undone. */
+    sure(text, yes, act) { this._sheet(yes, el('p', '', text), tap(yes, () => { this.close(); act(); }, 'dk-main'), tap('やめる', () => this.close())); document.body.classList.add('dk-asking'); }
     _showBar(note = '', ms = 4000) {
         this._barNote.textContent = note;
         this._barShape.textContent = `縦横比：${this.store.full.dots ? 'ドットのまま' : '実機（4:3）'}`;
@@ -336,7 +340,7 @@ export class Layouts {
         const box = el('div', `dk-part dk-is-${KIND[p.t]}`), { host } = this;
         box.dataset.part = p.t;
         const kind = KIND[p.t];
-        if (kind === 'bar') box.append(tap('配置', () => this.open(), 'dk-key'), tap(host.menuText || 'メニュー', () => { this.letGo(); host.menu(); }, 'dk-key'));
+        if (kind === 'bar') box.append(tap('配置', () => this.open(), 'dk-key'), tap(host.menuText || 'メニュー', () => { this.letGo(); host.menu(); }, 'dk-key'), tap('リセット', () => this._reset(), 'dk-key dk-reset'));
         else if (kind === 'mouse') { const area = el('div', 'dk-mouse'); area.append(el('span', '', 'マウス')); host.wireMouse(area); box.append(area); }
         else if (kind === 'mbtn') box.append(this._key('mouse:1', '左'), this._key('mouse:2', '右'));
         else if (kind === 'pad') box.append(this._dpad);
@@ -420,7 +424,7 @@ export class Layouts {
         this._open = box;
         return inner;
     }
-    close() { if (this._open) this._open.remove(); this._open = null; }
+    close() { if (this._open) this._open.remove(); this._open = null; document.body.classList.remove('dk-asking'); }
     _picture(parts) {
         const box = el('span', `dk-mini dk-${this.shape}`);
         for (const p of [...parts].sort((a, b) => (b.t === 'screen') - (a.t === 'screen'))) {

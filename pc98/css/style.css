@@ -152,7 +152,8 @@ body.mousing #pad, body.mousing #pad-main, body.mousing .mouse-button, body.no-p
   body:is([data-view=big], [data-view=picture]) :is(#lamps, #banner) { right: auto; left: 50%; transform: translateX(-50%); }
   body:is([data-view=big], [data-view=picture]) :is(#trouble, #cheat-bar) { width: auto; left: calc(156px + env(safe-area-inset-left)); right: calc(156px + env(safe-area-inset-right)); bottom: env(safe-area-inset-bottom); }
   body[data-view=big] :is(.tools, #switch, #pad-main, #pad-extra, #mouse-buttons) button, body[data-view=big] :is(#pad, #mouse-area) { opacity: .55; } body[data-view=big] button.active { opacity: .85; } body:is([data-view=big], [data-view=picture]) :is(.tools, #switch, #pad-main, #pad-extra, #mouse-buttons) button, body[data-view=big] #pad { border-color: #a3a7ae; }
-  body:is([data-view=big], [data-view=picture]) #resets, body[data-view=picture] :is(.tools button:not(#view-tap, [data-tap=menu]), #switch, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { display: none !important; }
+  body:is([data-view=big], [data-view=picture]) #resets { z-index: 1; } body:is([data-view=big], [data-view=picture]) #resets button { opacity: .55; border-color: #a3a7ae; } body:is([data-view=big], [data-view=picture]) #resets { width: 76px; box-sizing: border-box; align-items: flex-start; align-self: start; } body[data-view=picture] #resets button { opacity: .45; }
+  body:is([data-view=big], [data-view=picture]) #resets :not(#reset-tap), body[data-view=picture] :is(.tools button:not(#view-tap, [data-tap=menu]), #switch, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { display: none !important; }
   body[data-view=picture] .tools { grid-template-columns: 64px; } body[data-view=picture] #tools-right { justify-content: end; } body[data-view=picture] .tools button { opacity: .45; }
 }
 /* With the bars of a browser on the screen too */
@@ -238,3 +239,6 @@ body.deck-full #canvas { object-fit: fill; }
 body.deck-full, body.deck-full #app { background: #000; }
 body.deck-full #trouble { inset: 48px 6px auto; max-height: 45%; } @media (orientation: landscape) { body.deck-full #trouble { inset: auto 140px 6px; max-height: calc(100% - 12px); } body.deck-full.lefty #trouble { left: 140px; } }
 body.deck-full #toast { bottom: auto; top: 8px; max-width: calc(100% - 120px); }
+/* リセット among the buttons of the keyboard, upright: small, in two lines */
+#keyboard .ek-tall .ek-tab.reset { width: 31px; flex: none; padding: 0 2px; font-size: 11px; white-space: normal; word-break: break-all; }
+#keyboard .ek-tall .ek-tab.pad { flex: 0 1 40px; }

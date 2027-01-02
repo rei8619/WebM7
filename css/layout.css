@@ -67,5 +67,5 @@ body.deck-full { background: #000; }
 .dk-dots { position: absolute; z-index: 1; right: 2px; top: 2px; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: #353a43; font-size: 22px; opacity: .4; pointer-events: auto; }
 .lefty .dk-full { right: auto; left: 0; } .lefty .dk-dots { right: auto; left: 2px; }
 @media (orientation: portrait) {
-  .dk-full, .lefty .dk-full { left: 0; right: 0; top: auto; bottom: 4px; width: auto; max-height: 40%; flex-flow: row wrap; justify-content: center; } .dk-full button { flex: 1 1 28%; min-height: 44px; } .dk-full p { flex: 1 0 100%; text-align: center; }
+  .dk-full, .lefty .dk-full { left: 0; right: 0; top: auto; bottom: 4px; width: auto; max-height: 40%; flex-flow: row wrap; justify-content: center; } .dk-full button { flex: 1 1 28%; min-height: 44px; } .dk-full .dk-reset { flex: 0 1 32%; } .dk-full p { flex: 1 0 100%; text-align: center; }
 }

@@ -382,6 +382,7 @@ class SoftKeyboard {
             ...(split ? [this._padButton()] : []),
             { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => this._choose(EASY_PREF, 'full') },
             { ...this._fullButton(), cls: 'small' },
+            ...(split ? [{ text: 'リセット', title: '本体をリセットする（先に確かめます）', cls: 'small', act: () => document.getElementById('mobileResetBtn').click() }] : []),
             { text: split ? '閉じる' : '\u00D7', title: 'キーボードを閉じる', cls: 'small', act: () => this._close() },
         ]);
         const { box, keys } = buildEasy(easyMachine(this._shown.endsWith('av')), page, split, bar, (b, code) => {

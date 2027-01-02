@@ -168,9 +168,9 @@ const kanaMark = (c) => (c === 'ﾞ' ? '゛' : c === 'ﾟ' ? '゜' : c.normalize
 /**
  * Build the keyboard in `box`. SHIFT, CTRL and GRPH stay down until the next key.
  * `settings` keeps kbdFull (all keys at once on a phone too) and kbdPage; `save`
- * is called when they change, `toPad` to go to the pad, `toFull` to the picture alone.
+ * is called when they change, `toPad` to go to the pad, `toFull` to the picture alone, `toReset` asks and resets.
  */
-export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull }) {
+export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull, toReset }) {
     const sticky = new Map(), held = new Map(), pop = new KeyPopup();
     let locks = new Map(), easy = null, shape = '', bits = 0, ten = false, romaji = null;
     const kana = () => !!(bits & 2) && !keys.romaji.enabled;
@@ -218,6 +218,7 @@ export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull 
     };
     const change = (o) => { Object.assign(settings, o); save(); build(); };
     const PAD = { text: '🎮', title: 'ゲームパッドに切り替える', cls: 'pad', act: () => toPad() };
+    const RESET = { text: 'リセット', title: '本体をリセットする（先に確かめます）', cls: 'small reset', act: () => toReset() };
     const close = (text) => ({ text, title: 'キーボードを閉じる', cls: 'small', act: onHide });
     const romajiButton = { text: 'ローマ字', title: 'ローマ字で打つとカナが入ります（例：ka → カ）', cls: 'small romaji', act: () => { keys.setRomaji(!keys.romajiActive); show(); } };
 
@@ -237,7 +238,7 @@ export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull 
                 ...PAGES.map(([id, text]) => ({ text: split ? text : text.replace('数字・', '数・'), on: id === page, act: () => change({ kbdPage: id }) })),
                 ...(split ? [{ ...PAD, text: '🎮 パッド' }] : []),
                 romajiButton, { text: '全キー', title: '全部のキーを一度に並べる', cls: 'small', act: () => change({ kbdFull: true }) },
-                ...(split ? [{ text: '最大画面', title: 'ボタンを消して、ゲーム画面を最大にする', cls: 'small', act: () => toFull() }] : []), close(split ? '閉じる' : '×'),
+                ...(split ? [{ text: '最大画面', title: 'ボタンを消して、ゲーム画面を最大にする', cls: 'small', act: () => toFull() }] : []), RESET, close(split ? '閉じる' : '×'),
             ]);
             const made = buildEasy(EASY, page, split, bar, attach);
             easy = made.keys;
@@ -247,7 +248,7 @@ export function softKeyboard(box, keys, { settings, save, onHide, toPad, toFull 
             const bar = keyboardBar([
                 ...(shape ? [{ ...PAD, text: '🎮 パッド' }] : []),
                 { text: ten ? '文字キー' : 'テンキー等', title: 'テンキーと編集のキー', cls: 'swap', act: () => { ten = !ten; build(); } }, romajiButton,
-                ...(shape ? [{ text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => change({ kbdFull: false }) }] : []), close('閉じる'),
+                ...(shape ? [{ text: '大きいキー', title: 'キーを大きくして、ページに分ける', act: () => change({ kbdFull: false }) }, RESET] : []), close('閉じる'),
             ]);
             bar.classList.add('kbd-bar');
             box.replaceChildren(bar, allKeys(attach));

@@ -6130,7 +6130,7 @@ let waitForPress, endWaitForPress;
     const update = () => {
         // 広い画面ではメニューは出したままなので、止めない
         const menu = drawer.classList.contains('drawer-open') && getComputedStyle(drawerOverlay).display !== 'none';
-        menuOpen = menu || modals.some((m) => m.classList.contains('open')) || document.body.classList.contains('deck-edit');
+        menuOpen = menu || modals.some((m) => m.classList.contains('open')) || /\b(deck-edit|dk-asking)\b/.test(document.body.className);
         apply();
     };
     // ロードと巻き戻しのあと、何か押されるまで待つ（設定で選んだときだけ）
@@ -6556,7 +6556,7 @@ let showTouchPad;
     out.configure({ directions: 'joystick', buttons: Object.fromEntries(LAYOUT_FM.actions.flatMap(([, items]) => items.map(([a]) => [a, a]))) });
     const PAGE = {
         'cmd:disk': () => byId('diskBtn').click(), 'cmd:settings': () => byId('padSetBtn').click(), 'cmd:cheats': () => byId('cheatBtn').click(),
-        'cmd:keyboard': () => byId('mobileKbdBtn').click(), 'cmd:reset': () => byId('resetBtn').click(),
+        'cmd:keyboard': () => byId('mobileKbdBtn').click(), 'cmd:reset': () => byId('mobileResetBtn').click(),
     };
     const held = new Map();     // キー -> 押しているボタンの数
     let shift = false;
@@ -6657,6 +6657,7 @@ let showTouchPad;
         show: (on) => { decked = on; apply(); },
         pause: () => {},        // body.deck-edit の間は止まる（menuOpen）
         menu: () => byId('mobileMenuBtn').click(),
+        reset: () => byId('mobileResetBtn').click(),
     });
     const away = () => layouts.setAway(!softKbd.hidden);
     new MutationObserver(away).observe(softKbd, { attributes: true, attributeFilter: ['hidden'] });
@@ -9066,7 +9067,8 @@ document.getElementById('copyrightYear').textContent =
     }
     if (mResetBtn) {
         mResetBtn.addEventListener('click', () => {
-            document.getElementById('resetBtn').click();
+            // 指で押すリセットは、ほかのボタンの近くにあるので先に尋ねる
+            if (!resetBtn.disabled) layouts.sure('リセットしますか？ セーブしていない続きは消えます。', 'リセット', () => resetBtn.click());
         });
     }
     if (kbdBtn) {

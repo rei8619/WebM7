@@ -35,7 +35,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 53;
+const VERSION = 54;
 
 // ---- messages
 
@@ -1419,7 +1419,7 @@ for (const b of document.querySelectorAll('[data-hold]')) {
 }
 for (const b of document.querySelectorAll('[data-tap]')) b.onclick = () => command(b.dataset.tap, true, b);
 
-const kbd = softKeyboard($('keyboard'), keys, { settings, save: saveSettings, onHide: () => showKeyboard(false), toPad: () => useControls('pad'), toFull: () => layouts.setFull(true) });
+const kbd = softKeyboard($('keyboard'), keys, { settings, save: saveSettings, onHide: () => showKeyboard(false), toPad: () => useControls('pad'), toFull: () => layouts.setFull(true), toReset: () => resetNow(false) });
 function showKeyboard(on) {
     if (!on) kbd.release();
     $('keyboard').hidden = !on;
@@ -1898,6 +1898,7 @@ layouts = new Layouts({
     show: () => viewed(),
     pause: (on) => { if (on) { closeSheet(); keys.releaseAll(); } banner(); },
     menu: () => command('menu', true, null),
+    reset: () => resetNow(false),
 });
 change('smooth', (e) => { settings.smooth = e.checked; }, () => { look(); if (machine) paint(); });
 const BEFORE_CHANGE = '設定を変える前に戻る';

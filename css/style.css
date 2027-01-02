@@ -4435,15 +4435,14 @@ body {
     body:is([data-view="big"], [data-view="picture"]) .left-col .screen-container { grid-area: auto; position: absolute; inset: 0; z-index: 0; }
     body[data-view="big"] :is(.quick-btn, #inputSwitch button, #mobileBar button, #mobileBar select, .tp-dpad, .tp-buttons button, .tp-small button) { opacity: 0.55; }
     body[data-view="big"] :is(.quick-btn, .tp-btn, .tp-key).active { opacity: 0.85; }
-    body[data-view="big"] :is(#padSetBtn, #cheatBtn, #romajiBtn, #mobilePauseBtn, #mobileResetBtn, .mobile-power-switch) { display: none !important; }
+    body[data-view="big"] :is(#padSetBtn, #cheatBtn, #romajiBtn, #mobilePauseBtn, .mobile-power-switch) { display: none !important; }
     body[data-view="big"] #mobileBar:has(#landFullBtn) #mobileSpeed { grid-column: auto; }
-    body[data-view="big"] #mobileBar #landFullBtn { grid-column: 1 / -1; }
 
-    body[data-view="picture"] :is(#touchPad, #inputSwitch, .mobile-power-switch, #mobilePauseBtn, #mobileResetBtn, #mobileSpeed, #landFullBtn) { display: none !important; }
+    body[data-view="picture"] :is(#touchPad, #inputSwitch, .mobile-power-switch, #mobilePauseBtn, #mobileSpeed, #landFullBtn) { display: none !important; }
     body[data-view="picture"] .quick-row > :not(#viewBtn) { display: none; }
     body[data-view="picture"] :is(.quick-row, #mobileBar) { grid-template-columns: 56px; }
     body[data-view="picture"] #mobileBar { justify-content: end; }
-    body[data-view="picture"] :is(#viewBtn, #mobileMenuBtn) { opacity: 0.45; height: 36px; }
+    body[data-view="picture"] :is(#viewBtn, #mobileMenuBtn, #mobileResetBtn) { opacity: 0.45; height: 36px; }
 
     /* 機種の切り替えは、メニューを開いている間だけ、その右に出す */
     body:not([data-view="page"]):has(.side-panel.drawer-open) .app-header {
