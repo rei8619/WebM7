@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/softkbd.css">
 <link rel="stylesheet" href="css/easykbd.css">
+<link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
 
@@ -67,9 +68,10 @@
             <button type="button" class="quick-btn" id="padSetBtn" title="ディスクの動作音のオン・オフと、コントローラーと画面のゲームパッドの割り当て"><span class="quick-icon">&#127918; </span>設定</button>
             <button type="button" class="quick-btn" id="cheatBtn" title="無敵や、経験値・お金のn倍など">チート</button>
             <button type="button" class="quick-btn" id="romajiBtn" aria-pressed="false" title="ローマ字で打つとカナが入る（例: ka → カ）。かなキーも一緒にオンになります">ローマ字</button>
-            <button type="button" class="quick-btn land-only" id="viewBtn" title="横画面の配置を切り替える">配置</button>
+            <button type="button" class="quick-btn land-only" id="viewBtn" title="画面とボタンの配置を選ぶ・変える">配置</button>
         </div>
         <div class="screen-container" id="screenContainer" data-rotation="0">
+            <button type="button" id="deckPower">▶&#xFE0E; 電源を入れる</button>
             <div class="rewind-note" id="rewindNote" role="status" hidden></div>
             <div class="screen-frame" id="screenFrame">
                 <div class="screen-rotor" id="screenRotor">
@@ -436,6 +438,7 @@
         <div id="inputSwitch" role="group" aria-label="画面の入力">
             <button type="button" id="mobilePadBtn" title="画面のゲームパッドを出す / 隠す">&#127918; パッド</button>
             <button type="button" id="mobileKbdBtn" title="画面のキーボードを出す / 隠す">&#9000; キーボード</button>
+            <button type="button" id="tallViewBtn" title="画面とボタンの配置を選ぶ・変える">配置</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
@@ -1431,7 +1434,7 @@
         <label class="pad-row"><span>ディスクの動作音</span><input type="checkbox" id="padDriveSound"></label>
         <label class="pad-row"><span>ディスクの読み込み</span><select id="padFastRead"></select></label>
         <p class="md-fine disk-fast-note" hidden>「最速」は、ディスクを読み書きしている間だけ全体を早回しにします。その間は音が消えます。コピー防止のあるディスクや、曲を流しながら読むゲームでうまく動かないときは「標準」に戻してください。</p>
-        <label class="pad-row"><span>横画面の配置（スマートフォン）</span><select id="viewSel"><option value="side">標準：左右にボタン</option><option value="big">大きく：ボタンを画面に重ねる</option><option value="picture">画面だけ</option><option value="page">今までのページ</option></select></label>
+        <button type="button" class="pad-reset" id="viewOpen">画面とボタンの配置を選ぶ・変える（左利き用もここ）</button>
         <label class="pad-row"><span>ロードと巻き戻しのあと、何か押すまで止める</span><input type="checkbox" id="padWaitPress"></label>
         <h2>コントローラー</h2>
         <p id="padStatus" role="status"></p>
@@ -1559,7 +1562,9 @@ import { MACHINE_FM7, MACHINE_FM77AV, MACHINE_FM77AV20, MACHINE_FM77AV20EX, MACH
 import { FM7Browser, SPEEDS } from './core/fm7_browser.js';
 import { FloppyImage } from './core/fdc.js';
 import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
-         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings } from './core/pads.js';
+         TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings, keepTouch } from './core/pads.js';
+import { Layouts } from './core/layout.js';
+import { LAYOUT_FM } from './core/layout_fm.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
 import { backupPanel } from './core/backup_panel.js';
 import {
@@ -5004,6 +5009,7 @@ function setEmuState(state) {
     }
     // checked の書き換えでは change が起きないので、スマホ用のスイッチもここで揃える
     document.getElementById('mobilePowerToggle').checked = powerToggle.checked;
+    document.getElementById('deckPower').hidden = state !== 'stopped';
     const padPause = document.getElementById('tpPause');
     padPause.disabled = state === 'stopped';
     padPause.textContent = state === 'paused' ? '再開' : '一時停止';
@@ -5787,7 +5793,7 @@ function sameData(a, b) {
 }
 // 設定の分け方。ここにないもの（続きの場所、端末ごとの番号など）は入れない
 const BACKUP_SETTINGS = [
-    ['pads', 'パッドとコントローラーの割り当て', /^(controllerPad|touchPad)(:|$)|^pad(Rapid|GamesOff)$|^waitPress$/, /^webm7\.ui\.pad$/],
+    ['pads', 'パッドとコントローラーの割り当て、画面の配置', /^(controllerPad|touchPad)(:|$)|^pad(Rapid|GamesOff)$|^waitPress$/, /^webm7\.ui\.(pad|layouts)$/],
     ['keys', 'キーボードの割り当て', /^(arrowKeysNumericPad|romaji)$/, /^(webm7\.(keymap\.|ui\.(vkbd|kbd))|fm7_breakkey$)/],
     ['other', '機種・画面・速度・音など', /^(machineType|startupSystem|mouseMode|kanjiCard|fmCard|speed|romSlotSource|sectionState|uiSkins|screenRotation|scaleMode|stateOwn)$/,
         /^webm7\.ui\.view$|^fm7_(volume|muted|drive_noise_enabled|drive_noise_volume|fast_read_mode)$/],
@@ -6121,7 +6127,7 @@ let waitForPress, endWaitForPress;
     const update = () => {
         // 広い画面ではメニューは出したままなので、止めない
         const menu = drawer.classList.contains('drawer-open') && getComputedStyle(drawerOverlay).display !== 'none';
-        menuOpen = menu || modals.some((m) => m.classList.contains('open'));
+        menuOpen = menu || modals.some((m) => m.classList.contains('open')) || document.body.classList.contains('deck-edit');
         apply();
     };
     // ロードと巻き戻しのあと、何か押されるまで待つ（設定で選んだときだけ）
@@ -6139,7 +6145,7 @@ let waitForPress, endWaitForPress;
     // 巻き戻しや一時停止などのボタンは、動かしてからいつもの働きをする
     window.addEventListener('pointerdown', (e) => {
         if (!waiting || menuOpen) return;
-        if (e.target.closest('#softKbd, #screenContainer')) {
+        if (e.target.closest('#softKbd, #screenContainer, .dk-mouse, [data-act^="mouse"]')) {
             e.preventDefault();
             e.stopImmediatePropagation();
             pressed();
@@ -6152,7 +6158,7 @@ let waitForPress, endWaitForPress;
         pressed();
     }, true);
     const watch = new MutationObserver(update);
-    for (const el of [drawer, drawerOverlay, ...modals]) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
+    for (const el of [document.body, drawer, drawerOverlay, ...modals]) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', update);
     // 止まっている間も、ディスクの動作音の大きさを確かめられるように鳴らす
     for (const id of ['driveNoiseVolume', 'driveNoiseCheck']) {
@@ -6237,7 +6243,9 @@ const cheatPanel = initCheatPanel({
     fm7, say, game: currentGame, powered: () => emuState !== 'stopped', load: loadSetting, save: saveSetting,
 });
 
-const touchOutput = new PadOutput(fm7, (lines) => { fm7.touchPadLines = lines; }, padCommand);
+let layouts = null;      // 自分で決める配置（core/layout.js）
+const touchLines = [0xFF, 0xFF];
+const touchOutput = new PadOutput(fm7, (lines) => { touchLines[0] = lines; fm7.touchPadLines = lines & touchLines[1]; }, padCommand);
 const extOutput = new PadOutput(fm7, (lines) => { fm7.extPadLines = lines; }, padCommand);
 const controller = new Controller(fm7, extOutput);
 window.addEventListener('blur', () => { touchOutput.releaseAll(); extOutput.releaseAll(); });
@@ -6393,6 +6401,7 @@ function toggleRapid() {
         }
         document.getElementById('tpA').textContent = padNames[s.buttons.a] || 'A';
         document.getElementById('tpB').textContent = padNames[s.buttons.b] || 'B';
+        layouts?.labels();
     });
 
     // ゲーム専用の割り当て: そのゲームが動いている間だけ使う
@@ -6521,24 +6530,135 @@ let showTouchPad;
     }
 }
 
-// 横画面の配置（スマートフォンを横にしたとき。見た目は css/style.css の body[data-view]）
+// 画面とボタンの配置。いつもの画面の横向き（css/style.css の body[data-view]）と、
+// 部品を自由に置く配置（core/layout.js の body.deck）
 {
     const NAMES = { side: '標準', big: '大きく', picture: '画面だけ', page: '今までのページ' };
-    const sel = document.getElementById('viewSel');
-    const fullBtn = document.getElementById('landFullBtn');
-    const apply = (view) => {
-        touchOutput.releaseAll();
-        document.body.dataset.view = sel.value = view;
-    };
-    const choose = (view) => { apply(view); localStorage.setItem('webm7.ui.view', view); };
+    const PREF = 'webm7.ui.layouts';
+    const byId = (id) => document.getElementById(id);
+    const fullBtn = byId('landFullBtn');
+    const keyboard = fm7.keyboard;
     const stored = localStorage.getItem('webm7.ui.view');
-    apply(stored in NAMES ? stored : 'side');
-    sel.addEventListener('change', () => choose(sel.value));
-    document.getElementById('viewBtn').addEventListener('click', () => {
-        const order = ['side', 'big', 'picture'];
-        choose(order[(order.indexOf(document.body.dataset.view) + 1) % order.length]);
-        say(`配置：${NAMES[document.body.dataset.view]}`, 1500);
+    let view = stored in NAMES ? stored : 'side', decked = false;
+    const apply = () => {
+        touchOutput.releaseAll();
+        document.body.dataset.view = decked ? 'page' : view;
+    };
+    const setView = (v) => { view = v; localStorage.setItem('webm7.ui.view', v); apply(); };
+    apply();
+
+    // 配置のボタン。パッドと同じ働きのものは PadOutput に、キーは SHIFT と組み合わせられるよう直接渡す
+    const out = new PadOutput(fm7, (lines) => { touchLines[1] = lines; fm7.touchPadLines = lines & touchLines[0]; }, padCommand);
+    out.configure({ directions: 'joystick', buttons: Object.fromEntries(LAYOUT_FM.actions.flatMap(([, items]) => items.map(([a]) => [a, a]))) });
+    const PAGE = {
+        'cmd:disk': () => byId('diskBtn').click(), 'cmd:settings': () => byId('padSetBtn').click(), 'cmd:cheats': () => byId('cheatBtn').click(),
+        'cmd:keyboard': () => byId('mobileKbdBtn').click(), 'cmd:reset': () => byId('resetBtn').click(),
+    };
+    const held = new Map();     // キー -> 押しているボタンの数
+    let shift = false;
+    const key = (code, on) => {
+        const n = (held.get(code) || 0) + (on ? 1 : -1);
+        if (n < 0 || n > 1 || (!on && n)) { if (n > 0) held.set(code, n); return; }
+        if (on) held.set(code, n); else held.delete(code);
+        if (code === 'ShiftLeft') { shift = on; keyboard.setVirtualShift(code, on); }
+        else if (on) keyboard.pressKey(code, shift);
+        else keyboard.releaseKey(code);
+    };
+
+    // 画面のマウス。マウスが「(None)」なら、初めて触ったときにマウスセットをつなぐ
+    const down = [0, 0];
+    let restX = 0, restY = 0;
+    const plug = () => {
+        if (mouseConnected()) return;
+        mouseModeSelect.value = 'bus';
+        mouseModeSelect.dispatchEvent(new Event('change'));
+        say('🖱 マウスセットをつなぎました', 2500);
+    };
+    const button = (n, on) => {
+        if (on) plug();
+        down[n - 1] = Math.max(0, down[n - 1] + (on ? 1 : -1));
+        fm7.pressMouseButtons(down[0] > 0, down[1] > 0);
+    };
+    const click = (n) => { button(n, true); setTimeout(() => button(n, false), 90); };
+    const wireMouse = (area) => {
+        const fingers = new Map();
+        let far = 0, most = 0, began = 0, tapped = 0, hold = 0, timer = 0;
+        const drop = () => { clearTimeout(timer); if (hold) button(hold, false); hold = 0; };
+        keepTouch(area);
+        area.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            plug();
+            area.setPointerCapture(e.pointerId);
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            clearTimeout(timer);
+            if (fingers.size > 1) { most = Math.max(most, fingers.size); drop(); return; }
+            far = 0; most = 1; began = performance.now();
+            if (began - tapped < 280) { hold = 1; button(1, true); }        // たたいてすぐなぞる: ドラッグ
+            else timer = setTimeout(() => { if (far <= 6 && !down[0]) { hold = 2; button(2, true); } }, 500);
+        });
+        area.addEventListener('pointermove', (e) => {
+            const f = fingers.get(e.pointerId);
+            if (!f) return;
+            const dx = e.clientX - f.x, dy = e.clientY - f.y;
+            f.x = e.clientX; f.y = e.clientY;
+            far += Math.hypot(dx, dy);
+            if (far > 6) clearTimeout(timer);
+            if (most > 1 || (far <= 6 && !hold)) return;
+            restX += dx * 1.6; restY += dy * 1.6;
+            const x = Math.trunc(restX), y = Math.trunc(restY);
+            restX -= x; restY -= y;
+            if (x || y) fm7.moveMouse(x, y);
+        });
+        const end = (e) => {
+            if (!fingers.delete(e.pointerId) || fingers.size) return;
+            const was = hold, time = performance.now() - began;
+            drop();
+            if (e.type !== 'pointerup' || was === 2) return;
+            if (most > 1) { if (far <= 30 && time < 700) click(2); tapped = 0; }
+            else if (far <= 6 && time < 500) { if (!was) click(1); tapped = performance.now(); }
+        };
+        for (const type of ['pointerup', 'pointercancel']) area.addEventListener(type, end);
+        area.addEventListener('contextmenu', (e) => e.preventDefault());
+    };
+
+    const softKbd = byId('softKbd');
+    layouts = new Layouts({
+        ...LAYOUT_FM, screen: byId('screenContainer'), menuText: '☰',
+        load: () => { try { return JSON.parse(localStorage.getItem(PREF)); } catch { return null; } },
+        save: (s) => { try { localStorage.setItem(PREF, JSON.stringify(s)); } catch { /* 保存領域が使えない */ } },
+        game: () => currentGame(),
+        press: (action, on) => {
+            const [kind, arg] = action.split(':');
+            if (kind === 'mouse') { button(+arg, on); return; }
+            if (PAGE[action]) { if (on) PAGE[action](); return; }
+            if (kind !== 'key') { out.setButton(action, on); return; }
+            if (on && PadOutput.onWaitedPress) { PadOutput.onWaitedPress(); return; }
+            key(arg, on);
+        },
+        lit: (a) => ({ 'key:CapsLock': !!keyboard.capsLock, 'key:AltRight': !!keyboard.kanaMode, 'key:ControlLeft': !!keyboard.ctrlHeld })[a],
+        padLabel: (n) => byId({ a: 'tpA', b: 'tpB', s1: 'tpS1', s2: 'tpS2', s3: 'tpS3', s4: 'tpS4' }[n]).textContent,
+        wirePad: (pad, buttons) => wireTouchPad(touchOutput, pad, buttons),
+        wireMouse, hold: holdButton,
+        letGo: () => {
+            out.releaseAll(); touchOutput.releaseAll();
+            for (const code of [...held.keys()]) { held.set(code, 1); key(code, false); }
+            if (down[0] || down[1]) { down.fill(0); fm7.pressMouseButtons(false, false); }
+        },
+        views: Object.entries(NAMES), view: () => view, setView,
+        start: () => 'pad',
+        back: () => { if (!softKbd.hidden) { byId('mobileKbdBtn').click(); layouts.setAway(false); } },
+        show: (on) => { decked = on; apply(); },
+        pause: () => {},        // body.deck-edit の間は止まる（menuOpen）
+        menu: () => byId('mobileMenuBtn').click(),
     });
+    const away = () => layouts.setAway(!softKbd.hidden);
+    new MutationObserver(away).observe(softKbd, { attributes: true, attributeFilter: ['hidden'] });
+    away();
+    let game = currentGame();
+    setInterval(() => { if (game !== currentGame()) { game = currentGame(); layouts.update(); } }, 500);
+    for (const id of ['viewBtn', 'tallViewBtn']) byId(id).addEventListener('click', () => layouts.open());
+    byId('viewOpen').addEventListener('click', () => { byId('padClose').click(); layouts.open(); });
+    byId('deckPower').addEventListener('click', () => byId('mobilePowerToggle').click());
     // iPhone のブラウザーのように、ページから全画面にできないものでは出さない
     fullBtn.hidden = !_fsEnabled;
     fullBtn.addEventListener('click', () => {

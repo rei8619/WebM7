@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/easykbd.css">
+<link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
 <main id="app">
@@ -39,7 +40,7 @@
     <button data-hold="rewind">巻き戻し</button>
     <button data-tap="quickload">ロード</button>
     <button data-tap="disks">ディスク</button>
-    <button id="view-tap" class="land-only">配置</button>
+    <button id="view-tap">配置</button>
   </div>
   <div id="tools-right" class="tools">
     <button data-hold="fast">早送り</button>
@@ -105,8 +106,8 @@
 
     <div data-page="play" hidden>
       <div class="buttons"><button id="pause">一時停止</button><button id="show-keyboard">キーボードを出す</button><button id="full">全画面</button></div>
-      <label>横画面の配置 <select id="view"><option value="side">標準：左右にボタン</option><option value="big">大きく：ボタンを画面に重ねる</option><option value="picture">画面だけ</option></select></label>
-      <p class="hint">スマホを横にした時の並べ方です。横画面の「配置」ボタンでも切り替えられます。</p>
+      <button class="wide" id="view-open">画面の配置を選ぶ・変える（左利き用もここ）</button>
+      <p class="hint">画面、マウスパッド、マウスボタン、十字キー、矢印キー、テンキーなどを、好きな場所と大きさで置けます。左右の入れ替えもできます。画面の「配置」ボタンでも開けます。縦と横は別々に、選んだ配置はゲームごとに覚えます。</p>
       <label>速度 <select id="speed"></select></label>
       <label>早送りの速さ <select id="fast-speed"></select></label>
       <label>本体の音量 <input type="range" id="volume" min="0" max="150" step="5"></label>

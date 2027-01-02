@@ -222,3 +222,15 @@ dialog.ask .hint { color: var(--dim); font-size: 13px; }
 #pick-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--panel); border-top: 1px solid var(--accent); } #pick-bar[hidden] { display: none; } #pick-bar p { margin: 0 0 8px; } #pick-bar .buttons { margin: 0; } #pick-delete:disabled { opacity: .5; }
 /* Chosen for the next start, not in the drive yet */
 #drives p.next b { color: var(--accent); } #drives p.next small { display: block; color: var(--accent); font-size: 12px; } .item button.next { border-color: var(--accent); color: var(--accent); } #drives > button { margin-top: 8px; }
+/* The user's own arrangement (layout.js): only the picture stays of the usual screen */
+body.deck :is(.tools, #switch, #resets, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { display: none !important; }
+body.deck #screen { position: fixed; z-index: 0; }
+body.deck #canvas { flex: none; width: min(var(--dk-w), var(--dk-h) * 1.6); height: auto; aspect-ratio: 1.6; max-width: none; max-height: none; }
+body.deck:not(.deck-edit) #screen:has(#start:not([hidden])) { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; }
+body.deck:not(.deck-edit):has(#start:not([hidden])) .dk-part:not([data-part=bar]), body.deck-edit #start, body.deck:has(#sheet:not([hidden])) .dk { display: none; }
+body.deck #sheet { z-index: 40; }
+@media not all and (orientation: landscape) { body.deck #sheet { position: fixed; inset: 40dvh 0 0; } }
+/* For the left hand */
+@media (orientation: landscape) and (max-height: 600px) { body.lefty #app { grid-template-areas: "tr screen tl" "extra screen switch" "extra screen resets" "main screen pad"; } }
+@media (orientation: portrait) { body.lefty #app { grid-template-areas: "screen screen" "tr tl" "switch switch" "resets resets" "extra extra" "main pad"; } }
+@media (orientation: portrait) and (max-width: 600px) { .tools { gap: 4px; } .tools button { padding-inline: 0; font-size: 11px; letter-spacing: -.04em; white-space: nowrap; } }

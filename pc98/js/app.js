@@ -12,6 +12,8 @@ import { Cheats, Search, MODES, KINDS, knownCheats, topOf, readValue, writeValue
 import { sortRoms, SLOTS98 } from './roms.js';
 import * as store from './store.js';
 import { backupPanel } from './backup_panel.js';
+import { Layouts } from './layout.js';
+import { LAYOUT98 } from './layout98.js';
 
 const $ = (id) => document.getElementById(id);
 const base = import.meta.url;
@@ -32,7 +34,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 42;
+const VERSION = 43;
 
 // ---- messages
 
@@ -71,6 +73,7 @@ const bytesText = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(2)} GB` : n >=
 
 const keys = new Keys();
 const sound = new Sound(base);
+let layouts = null;          // the arrangements that the user makes (layout.js)
 let machine = null, rewind = null, running = false, paused = false, wanted = '';
 let fastBy = new Set(), rewindBy = new Set();
 const context = $('canvas').getContext('2d', { alpha: false });
@@ -114,6 +117,7 @@ async function findGame(known) {
     // The pad or the mouse, as it was used with this game
     const mode = game && settings.controls[game.plain || game.id];
     if (mode !== undefined && mode !== null) { setMode(mode); look(); }
+    if (layouts) layouts.update();
 }
 /** Volume of each source for the machine, with what the game's own settings say */
 const mixNow = () => SOURCES.map(([key]) => ({ ...MIX_DEFAULTS, ...options.mix })[key]);
@@ -497,7 +501,7 @@ function begin(eat) {
 function goOn() { if (standing) { standing = ''; pauseLooks(); } }
 /** The game waits while a menu is open. Not behind the page of the sound: that is set by ear. */
 const inMenu = () => !$('sheet').hidden && sheetPage !== 'midi';
-const stopped = () => !!(paused || standing || inMenu() || busy || asking);
+const stopped = () => !!(paused || standing || inMenu() || busy || asking || (layouts && layouts.editing));
 function loop(now) {
     if (!running || !machine) { running = false; return; }
     requestAnimationFrame(loop);
@@ -1349,6 +1353,7 @@ function command(name, on, source) {
     else if (name === 'keyboard') showKeyboard($('keyboard').hidden);
     else if (name === 'pause') pauseButton();
     else if (name === 'cheat') switchCheats();
+    else if (name === 'reset') resetNow(false);
     else if (name === 'mouse') {
         setMode(settings.mousing ? beforeMouse ?? (matchMedia('(pointer: coarse)').matches ? 'pad' : '') : 'mouse');
         rememberMode(); look(); fillSettings();
@@ -1371,17 +1376,19 @@ function command(name, on, source) {
         saveSettings(); fillSettings(); banner(); toast(`速度 ${settings.speed}倍`);
     }
 }
-let lines = [0xFF, 0xFF], pressed = [0xFF, 0xFF], unheard = [0, 0];      // unheard: triggers that only went on with the game
+let lines = [0xFF, 0xFF, 0xFF], pressed = [0xFF, 0xFF, 0xFF], unheard = [0, 0, 0];      // unheard: triggers that only went on with the game
 const joystick = (n) => (v) => {
     const fresh = ~v & pressed[n] & 0xFF;
     if (fresh && begin(fresh & 0x30)) unheard[n] |= fresh & 0x30;
     pressed[n] = v;
     unheard[n] &= ~v;
     lines[n] = v | unheard[n];
-    if (machine) machine.joy(lines[0] & lines[1]);
+    if (machine) machine.joy(lines[0] & lines[1] & lines[2]);
 };
 const touchOut = new PadOutput(keys, joystick(0), command, mouseButton);
 const controllerOut = new PadOutput(keys, joystick(1), command, mouseButton);
+const deckOut = new PadOutput(keys, joystick(2), command, mouseButton);       // keys of the user's own arrangement
+deckOut.configure({ directions: 'joystick', buttons: Object.fromEntries(LAYOUT98.actions.flatMap(([, items]) => items.map(([a]) => [a, a]))) });
 const controller = new Controller(controllerOut);
 touchOut.configure(settings.touch);
 controllerOut.configure(settings.controller);
@@ -1407,6 +1414,7 @@ function showKeyboard(on) {
     if (!on) kbd.release();
     $('keyboard').hidden = !on;
     document.body.classList.toggle('typing', on);
+    if (layouts) layouts.setAway(on);
     $('show-keyboard').textContent = on ? 'キーボードを閉じる' : 'キーボードを出す';
     if (on) closeSheet();
     showSwitch();
@@ -1440,7 +1448,7 @@ $('reset-tap').onclick = () => resetNow(false);
 $('help-reset').onclick = () => resetNow(true);
 holdButton($('help-tap'), () => { $('help-tap').classList.add('active'); keys.press('End'); }, () => { $('help-tap').classList.remove('active'); keys.release('End'); });
 
-const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet') && !e.target.closest('button');
+const typing = (e) => e.target instanceof HTMLElement && e.target.closest('#sheet, .dk-sheet') && !e.target.closest('button');
 const downNow = new Set();
 for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'contextmenu']) {
     $('wake').addEventListener(type, (e) => {
@@ -1831,7 +1839,6 @@ function fillSettings() {
     if (freeClock) $('clock').value = 'free';
     $('show-pad').checked = settings.pad;
     $('smooth').checked = settings.smooth;
-    $('view').value = settings.view;
     $('lines').value = String(settings.lines);
     $('stand-after').checked = !!settings.standAfter;
     $('quickload').checked = !!options.quickload;
@@ -1852,21 +1859,32 @@ const volumes = () => sound.setVolumes((settings.volume / 100) ** 1.5, (settings
 change('volume', (e) => { settings.volume = +e.value; }, volumes);
 change('midi-volume', (e) => { settings.midiVolume = +e.value; }, volumes);
 change('mouse-speed', (e) => { settings.mouse = +e.value; });
-const look = () => { showSwitch(); document.body.dataset.view = settings.view; document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
+const look = () => { showSwitch(); document.body.dataset.view = layouts && !layouts.root.hidden ? 'deck' : settings.view; document.body.classList.toggle('no-pad', !settings.pad && !settings.mousing); document.body.classList.toggle('mousing', settings.mousing); controller.mousing = settings.mousing; controllerOut.over = settings.mousing ? MOUSE_BUTTONS : null; $('canvas').classList.toggle('smooth', settings.smooth); };
 change('show-pad', (e) => { setMode(e.checked ? 'pad' : ''); rememberMode(); }, look);
 // Where the buttons are when the phone lies on its side (css: body[data-view])
 const VIEWS = { side: '標準', big: '大きく', picture: '画面だけ' };
 if (!(settings.view in VIEWS)) settings.view = 'side';
 const viewed = () => { touchOut.releaseAll(); look(); };
-change('view', (e) => { settings.view = e.value; }, viewed);
-$('view-tap').onclick = () => {
-    const names = Object.keys(VIEWS);
-    settings.view = names[(names.indexOf(settings.view) + 1) % names.length];
-    $('view').value = settings.view;
-    saveSettings();
-    viewed();
-    toast(`配置：${VIEWS[settings.view]}`, 1500);
-};
+$('view-tap').onclick = () => layouts.open();
+$('view-open').onclick = () => { closeSheet(); layouts.open(); };
+layouts = new Layouts({
+    ...LAYOUT98, screen: $('screen'),
+    load: () => settings.layouts, save: (s) => { settings.layouts = s; saveSettings(); },
+    game: () => (game ? game.plain || game.id : ''),
+    press: (a, on) => deckOut.setButton(a, on),
+    lit: (a) => (a === 'key:CapsLock' ? !!(machine && machine.locks & 1) : a === 'key:KanaMode' ? !!(machine && machine.locks & 2) : undefined),
+    padLabel: (n) => padText(settings.touch.buttons[n]),
+    wirePad: (pad, buttons) => wireTouchPad(touchOut, pad, buttons),
+    wireMouse: (area) => trackpad(area, () => true, () => 1.6 * settings.mouse / 100),
+    hold: holdButton,
+    letGo: () => { deckOut.releaseAll(); touchOut.releaseAll(); },
+    views: Object.entries(VIEWS), view: () => settings.view, setView: (v) => { settings.view = v; saveSettings(); viewed(); },
+    start: () => (settings.mousing ? 'mouse' : 'pad'),
+    back: () => showKeyboard(false),
+    show: () => viewed(),
+    pause: (on) => { if (on) { closeSheet(); keys.releaseAll(); } banner(); },
+    menu: () => command('menu', true, null),
+});
 change('smooth', (e) => { settings.smooth = e.checked; }, () => { look(); if (machine) paint(); });
 const BEFORE_CHANGE = '設定を変える前に戻る';
 /** The machine starts over with its new settings; the game can be had back as it was. */
@@ -1913,10 +1931,12 @@ $('game-reset').onclick = () => {
 
 // ---- pads
 
+function padText(action) { return actionLabel(action).replace('（押す間）', '').replace(/^マウス(.)ボタン$/, '$1クリック').replace('＋', '＋\n'); }
 function padLabels() {
     // The mouse mode has its own, bigger ones.
     for (const [id] of TOUCH_BUTTONS) padButtons[id].classList.toggle('mouse-button', /^mouse:/.test(settings.touch.buttons[id]));
-    for (const [id] of TOUCH_BUTTONS) padButtons[id].textContent = actionLabel(settings.touch.buttons[id]).replace('（押す間）', '').replace(/^マウス(.)ボタン$/, '$1クリック').replace('＋', '＋\n');
+    for (const [id] of TOUCH_BUTTONS) padButtons[id].textContent = padText(settings.touch.buttons[id]);
+    layouts.labels();
 }
 function assignments(box, which, buttons, defaults, output) {
     const rows = [];
@@ -2114,7 +2134,7 @@ addEventListener('pagehide', () => { alive(false); if (running) { keepDisks(); a
 // ---- backup: the window is backup_panel.js, here is what there is to keep
 
 const KINDS98 = { fdd: 'フロッピー', hdd: 'ハードディスク', cd: 'CD-ROM' };
-const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て', ['touch', 'controller', 'rapid', 'pad', 'mousing']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
+const SETTINGS98 = [['pads', 'パッドとコントローラーの割り当て、画面の配置', ['touch', 'controller', 'rapid', 'pad', 'mousing', 'layouts']], ['games', 'ゲームごとの本体・音の設定', ['games', 'controls']],
     ['other', '標準の本体・音・画面・速度など', ['machine', 'midi', 'midiOptions', 'quality', 'volume', 'midiVolume', 'mouse', 'speed', 'fast', 'smooth', 'lines', 'standAfter', 'stateOwn', 'view', 'kbdFull', 'kbdPage']]];
 const stateSlot = (slot) => (slot === 'auto' ? '自動（続きから）' : slot === 'last' ? '自動（前回の続き）' : (SLOTS.find(([id]) => id === slot) || [0, slot])[1]);
 const slotKey = (id) => JSON.parse(id);     // [game, slot], or a slot alone from before
