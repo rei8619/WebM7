@@ -1331,9 +1331,16 @@
         <button class="modal-close" id="stateClose" aria-label="閉じる">&times;</button>
         <h1 id="stateTitle">ステートセーブ</h1>
         <label class="state-game">ゲーム <select id="stateGame"></select></label>
-        <div id="stateList"></div>
+        <div class="state-files">
+            <button type="button" id="stateExportAll">全部を書き出す</button>
+            <button type="button" id="stateImport">ファイルから戻す</button>
+            <input type="file" id="stateImportFile" hidden>
+        </div>
         <p id="stateMsg" role="status"></p>
+        <button type="button" id="stateFileAgain" hidden>ここを押して保存</button>
+        <div id="stateList"></div>
         <p class="md-fine">保存はゲームごとに分かれます。ゲームは、電源を入れたときのディスクの名前で見分けます。ディスクの中身も一緒に保存され、読み込むと保存した時点に戻ります。保存先はこのブラウザの中です。閲覧データを消すと、保存データも消えます。</p>
+        <p class="md-fine">「書出」は 1 つを、「全部を書き出す」はすべてのゲームの保存データを、1 つのファイルにします。「ファイルから戻す」で、空いているスロットに戻ります。今ある保存データには上書きしません。ファイルにはゲームのディスクの中身が入っているので、ほかの人に渡したり、公開したりしないでください。</p>
     </div>
 </div>
 
@@ -1515,6 +1522,7 @@ import { FloppyImage } from './core/fdc.js';
 import { PadOutput, Controller, wireTouchPad, holdButton, actionLabel, PAD_DIRECTIONS, PAD_ACTIONS,
          TOUCH_BUTTONS, TOUCH_DEFAULTS, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS, RAPID_RATES, canRepeat, GAME_PADS, gamePadSettings } from './core/pads.js';
 import { captureState, restoreState, romSignature, STATE_VERSION } from './core/state.js';
+import { packStates, unpackStates, StateFileError } from './core/state_file.js';
 import {
     GRAPH_MODE_CODES,
     KANA_OVERRIDE, KANA_SHIFT_OVERRIDE,
@@ -5150,6 +5158,8 @@ const stateKey = (slot, game = currentGame()) => `${slot}@${game}`;
 const slotOf = (key) => key.slice(0, key.indexOf('@'));
 const gameOf = (key) => key.slice(key.indexOf('@') + 1);
 const gameLabel = (game) => game || 'ディスクなし';
+const slotLabel = (slot) => slot === STATE_AUTO ? '自動（続きから）' : slot === STATE_QUICK ? 'クイック'
+    : `スロット ${STATE_SLOTS.indexOf(slot) + 1}`;
 
 let stateTimes = {};            // ゲームごとの、最後に保存した時刻（一覧の並び順）
 function noteStateTime(game, at = Date.now()) {
@@ -5239,6 +5249,22 @@ function buildStateEntry() {
     };
 }
 
+// ファイルから戻した保存データのディスクを、この端末の履歴と結び付ける。
+// 結び付いていないと、このあとディスクへ書き込まれた内容が控えに残らない。
+async function linkImportedDisks(key, entry) {
+    for (const d of [0, 1]) {
+        const info = entry.drives[d];
+        const data = fm7.fdc.disks[d] && info.name ? fm7.saveDiskImage(d) : null;
+        if (!data) continue;
+        const size = data.byteLength;
+        const same = await recentFindSame(await recentList('disk'), { fileName: info.name, size });
+        info.recentId = same && same.dataSize ? same.id
+            : await recentRecord({ slotKind: 'disk', fileName: info.name, size, slot: 'drive' + d, data }) ?? null;
+    }
+    delete entry.imported;
+    await statePut(key, entry).catch((err) => console.warn('State link failed:', err));
+}
+
 async function restoreDriveUi(d, info) {
     const slot = 'drive' + d;
     const statusEl = d === 0 ? diskStatusEl0 : diskStatusEl1;
@@ -5303,6 +5329,7 @@ async function loadStateEntry(key) {
         // 保存したときに押していたキーは、いまは押されていない
         fm7.keyboard.releaseAllHeld();
         fm7._breakKey = false;
+        if (entry.imported) await linkImportedDisks(key, entry);
         for (const d of [0, 1]) await restoreDriveUi(d, entry.drives[d]);
         const tape = entry.tape;
         const tapeLib = tape.libId != null && await libGet(tape.libId) ? tape.libId : null;
@@ -5375,7 +5402,7 @@ async function renderStateList() {
         const text = document.createElement('div');
         text.className = 'state-text';
         const title = document.createElement('strong');
-        title.textContent = auto ? '自動（続きから）' : slot === STATE_QUICK ? 'クイック' : `スロット ${STATE_SLOTS.indexOf(slot) + 1}`;
+        title.textContent = slotLabel(slot);
         const note = document.createElement('span');
         const machine = entry && [...machineTypeSelect.options].find((o) => o.value === entry.model);
         note.textContent = entry
@@ -5385,16 +5412,15 @@ async function renderStateList() {
         text.append(title, note);
         const actions = document.createElement('div');
         actions.className = 'state-actions';
-        const add = (label, act, enabled) => {
+        const add = (label, act) => {
             const b = document.createElement('button');
-            b.type = 'button'; b.textContent = label; b.disabled = !enabled;
+            b.type = 'button'; b.textContent = label;
             b.dataset.act = act; b.dataset.key = key;
             b.setAttribute('aria-label', `${title.textContent}: ${label}`);
             actions.append(b);
         };
-        if (!auto && canSave) add('保存', 'save', true);
-        add('読込', 'load', !!entry);
-        add('削除', 'delete', !!entry);
+        if (!auto && canSave) add('保存', 'save');
+        if (entry) { add('読込', 'load'); add('書出', 'export'); add('削除', 'delete'); }
         row.append(thumb, text, actions);
         rows.push(row);
     }
@@ -5407,6 +5433,7 @@ async function openStateModal() {
     stateHeldRun = emuState === 'running';
     if (stateHeldRun) fm7.stop();
     stateMsgEl.textContent = emuState === 'stopped' ? '電源を入れると保存できます。' : '';
+    stateFileAgain.hidden = true;
     stateModal.classList.add('open');
     await _statesReady;
     stateGameSel.replaceChildren();
@@ -5423,8 +5450,14 @@ stateModal.addEventListener('click', (e) => { if (e.target === stateModal) close
 
 stateListEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-act]');
-    if (!btn || stateBusy) return;
+    if (!btn || stateBusy || stateFileBusy) return;
     const { act, key } = btn.dataset;
+    stateFileAgain.hidden = true;
+    if (act === 'export') {
+        const slot = slotLabel(slotOf(key)).replace(/（.*）| /g, '');
+        await exportStates([key], `${gameLabel(gameOf(key))}_${slot}`);
+        return;
+    }
     try {
         if (act === 'save') {
             if (await dbGet(STORE_STATES, key) && !confirm('このスロットに上書きしますか？')) return;
@@ -5447,6 +5480,135 @@ stateListEl.addEventListener('click', async (e) => {
         stateMsgEl.textContent = (err && err.name === 'QuotaExceededError')
             ? '空き容量が足りず、保存できませんでした。' : '保存できませんでした。';
     }
+});
+
+// ---- ファイルへの書き出しと、ファイルからの読み込み ----
+const stateFileAgain = document.getElementById('stateFileAgain');
+const stateImportFile = document.getElementById('stateImportFile');
+let stateFileBusy = false;
+let stateFileReady = null;      // 書き出したが、まだ渡せていないファイル
+// 下のスロットを押したときも、結果が見えるところまで動かす
+function sayStateFile(text) {
+    stateMsgEl.textContent = text;
+    (stateFileAgain.hidden ? stateMsgEl : stateFileAgain).scrollIntoView({ block: 'nearest' });
+}
+
+// スマートフォンでは共有の画面（「"ファイル"に保存」など）を、ほかではダウンロードを使う。
+async function handOverStateFile(file, again = false) {
+    stateFileAgain.hidden = true;
+    stateFileReady = null;
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+            await navigator.share({ files: [file] });
+            sayStateFile('書き出しました。');
+            return;
+        } catch (err) {
+            if (err.name === 'AbortError') { sayStateFile('書き出しをやめました。'); return; }
+            // 用意に時間がかかると、ボタンを押し直すまで共有の画面を出せない
+            if (!again) {
+                stateFileReady = file;
+                stateFileAgain.hidden = false;
+                sayStateFile('ファイルの用意ができました。');
+                return;
+            }
+        }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    sayStateFile('ダウンロードしました。');
+}
+stateFileAgain.addEventListener('click', () => { if (stateFileReady) handOverStateFile(stateFileReady, true); });
+
+async function exportStates(keys, name) {
+    stateFileBusy = true;
+    sayStateFile('書き出しています…');
+    let file;
+    try {
+        const blob = await packStates((async function* () {
+            for (const key of keys) {
+                const entry = await dbGet(STORE_STATES, key);
+                if (entry) yield { key, entry };
+            }
+        })());
+        const now = new Date(), two = (n) => String(n).padStart(2, '0');
+        const time = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`;
+        const safe = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 80);
+        file = new File([blob], `${safe}_${time}.webm7`, { type: 'application/octet-stream' });
+    } catch (err) {
+        console.error('State export failed:', err);
+        sayStateFile('書き出せませんでした。');
+        return;
+    } finally { stateFileBusy = false; }
+    await handOverStateFile(file);
+}
+document.getElementById('stateExportAll').addEventListener('click', async () => {
+    if (stateBusy || stateFileBusy) return;
+    await _statesReady;
+    // 自動の枠は最後に。戻すときに、番号のスロットを先に元の場所へ置くため
+    const auto = (k) => slotOf(k) === STATE_AUTO;
+    const keys = (await stateKeys()).filter((k) => k.includes('@')).sort((a, b) => auto(a) - auto(b));
+    if (!keys.length) { sayStateFile('書き出す保存データがありません。'); return; }
+    await exportStates(keys, 'WebM7_セーブ全部');
+});
+
+const STATE_FILE_ERRORS = {
+    format: 'WebM7 のセーブのファイルではありません。',
+    broken: 'ファイルが壊れていて、読み込めませんでした。',
+    version: '別の版で作られたファイルのため、読み込めません。',
+    unzip: 'このブラウザは古いため、読み込めません。iPhone は iOS 16.4 以降が必要です。',
+};
+
+// 今ある保存データには上書きせず、元のスロットが使われていれば空いているスロットへ戻す。
+async function importStates(file) {
+    stateFileBusy = true;
+    stateFileAgain.hidden = true;
+    stateMsgEl.textContent = '読み込んでいます…';
+    let back = 0, had = 0, full = 0, problem = '', game = null;
+    try {
+        for await (const { key, entry } of unpackStates(file)) {
+            if (![...machineTypeSelect.options].some((o) => o.value === entry.model)) throw new StateFileError('version');
+            const from = slotOf(key), to = gameOf(key);
+            // 自動の枠は遊ぶたびに書き換わるので、番号のスロットに置く
+            const first = from === STATE_QUICK || STATE_SLOTS.includes(from) ? [from] : [];
+            let free = null, same = false;
+            for (const slot of new Set([...first, ...STATE_SLOTS, STATE_QUICK, STATE_AUTO])) {
+                const old = await dbGet(STORE_STATES, stateKey(slot, to));
+                if (old && old.savedAt === entry.savedAt) { same = true; break; }
+                if (!old && !free && (first.includes(slot) || STATE_SLOTS.includes(slot))) free = slot;
+            }
+            if (game === null) game = to;
+            if (same) { had++; continue; }
+            if (!free) { full++; continue; }
+            await statePut(stateKey(free, to), { ...entry, imported: true });
+            noteStateTime(to, Date.parse(entry.savedAt));
+            back++;
+        }
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } catch (err) {
+        console.error('State import failed:', err);
+        problem = err instanceof StateFileError ? STATE_FILE_ERRORS[err.reason]
+            : err && err.name === 'QuotaExceededError' ? '空き容量が足りません。' : '読み込めませんでした。';
+    } finally { stateFileBusy = false; }
+    if (game !== null) {
+        await renderStateGames(game);
+        await renderStateList();
+    }
+    sayStateFile([
+        back && `${back}個を戻しました。「読込」を押すと、その続きから遊べます。`,
+        had && `${had}個は、同じものがもうあります。`,
+        full && `${full}個は、空いているスロットがなく戻せませんでした。いらないスロットを削除してから、もう一度戻してください。`,
+        problem,
+    ].filter(Boolean).join(' ') || '保存データが入っていませんでした。');
+}
+document.getElementById('stateImport').addEventListener('click', () => {
+    if (!stateBusy && !stateFileBusy) stateImportFile.click();
+});
+stateImportFile.addEventListener('change', async () => {
+    const file = stateImportFile.files[0];
+    if (file) await importStates(file).catch(console.error);
+    stateImportFile.value = '';     // 同じファイルをもう一度選べるように
 });
 
 // 前回の自動保存があれば、起動時に続きからの再開を勧める。
