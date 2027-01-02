@@ -4456,9 +4456,9 @@ body {
 
 /* ===== 自分で決める配置（core/layout.js） =====
    ゲーム画面だけを残して、いつもの画面のほかの部品を隠す。ゲーム画面の場所と大きさは layout.js が決める */
-#deckPower, #tallViewBtn { display: none; }
-@media (max-width: 1023px), (any-pointer: coarse) { #tallViewBtn { display: block; } #inputSwitch #tallViewBtn { flex: 0 1 72px; } }
-@media (orientation: landscape) and (max-height: 600px) and (any-pointer: coarse) { body:not([data-view="page"]) #tallViewBtn { display: none; } }
+#deckPower, #tallViewBtn, #tallFullBtn { display: none; }
+@media (max-width: 1023px), (any-pointer: coarse) { #tallViewBtn, #tallFullBtn { display: block; } #inputSwitch :is(#tallViewBtn, #tallFullBtn) { flex: 0 1 58px; } }
+@media (orientation: landscape) and (max-height: 600px) and (any-pointer: coarse) { body:not([data-view="page"]) :is(#tallViewBtn, #tallFullBtn) { display: none; } }
 body.deck { overflow: hidden; }
 body.deck .app-header { display: none; }
 body.deck :is(.footer, #hwBar, #hwTower, #hwTowerBand) { display: none !important; }
@@ -4467,8 +4467,10 @@ body.deck .left-col > :not(.stage), body.deck .stage > :not(.stage-main), body.d
 body.deck :is(.stage, .stage-main) { display: contents; }
 body.deck .left-col .stage-main > .screen-container { position: fixed; z-index: 0; container-type: size; display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: #000; box-shadow: none; }
 body.deck .screen-container::before { display: none; }
-body.deck .screen-frame { flex: none; width: min(100cqw, 160cqh); max-width: none; }
-body.deck .screen-container.rot-quarter .screen-frame { width: min(100cqw, 62.5cqh); }
+body.deck .screen-frame { flex: none; width: min(100cqw, 100cqh * var(--dk-ratio, 1.6)); max-width: none; }
+body.deck .screen-container:not(.rot-quarter) canvas#screen { width: 100% !important; height: auto !important; aspect-ratio: var(--dk-ratio, 1.6); }
+body.deck .screen-container:not(.rot-quarter) .scanlines { width: 100% !important; height: 100% !important; }
+body.deck .screen-container.rot-quarter .screen-frame { width: min(100cqw, 100cqh / var(--dk-ratio, 1.6)) !important; height: auto !important; aspect-ratio: calc(1 / var(--dk-ratio, 1.6)); }
 body.deck .screen-container :is(canvas#screen, .scanlines) { border-radius: 0; }
 body.deck .cheat-bar:not([hidden]) { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; margin: 0; background: #131316; color: #eee; }
 body.deck #deckPower:not([hidden]) { display: block; position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 20px; font: 700 16px/1.3 inherit; font-family: inherit; white-space: nowrap; color: #1b1608; background: #d9a441; border: 0; border-radius: 10px; cursor: pointer; }
@@ -4487,3 +4489,4 @@ body.lefty .tp-main { flex-direction: row-reverse; }
 @media (orientation: landscape) and (max-height: 600px) {
     body.deck:has(.side-panel.drawer-open) .app-header { display: block; position: fixed; top: 0; right: 0; left: min(calc(320px + env(safe-area-inset-left, 0px)), 85vw); z-index: 950; box-sizing: border-box; overflow-x: auto; padding-right: env(safe-area-inset-right, 0px); }
 }
+body.deck-full .left-col { background: #000; }

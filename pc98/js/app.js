@@ -34,7 +34,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 43;
+const VERSION = 44;
 
 // ---- messages
 
@@ -441,7 +441,7 @@ function paint() {
     context.drawImage(plain, 0, 0, w, h);
 }
 new ResizeObserver(() => {
-    const n = Math.max(1, Math.min(5, Math.ceil($('canvas').clientWidth * devicePixelRatio / 640 - 0.01)));
+    const n = Math.max(1, Math.min(5, Math.ceil(Math.max($('canvas').clientWidth / 640, $('canvas').clientHeight / (plain.height || 400)) * devicePixelRatio - 0.01)));
     if (n !== times) { times = n; if (machine) paint(); }
 }).observe($('canvas'));
 function play() {
@@ -1354,6 +1354,7 @@ function command(name, on, source) {
     else if (name === 'pause') pauseButton();
     else if (name === 'cheat') switchCheats();
     else if (name === 'reset') resetNow(false);
+    else if (name === 'full') layouts.setFull(!layouts.full);
     else if (name === 'mouse') {
         setMode(settings.mousing ? beforeMouse ?? (matchMedia('(pointer: coarse)').matches ? 'pad' : '') : 'mouse');
         rememberMode(); look(); fillSettings();
@@ -1881,6 +1882,8 @@ layouts = new Layouts({
     views: Object.entries(VIEWS), view: () => settings.view, setView: (v) => { settings.view = v; saveSettings(); viewed(); },
     start: () => (settings.mousing ? 'mouse' : 'pad'),
     back: () => showKeyboard(false),
+    dots: () => plain.width / plain.height,
+    wide: (on) => { if (on !== !!document.fullscreenElement && document.fullscreenEnabled) Promise.resolve(on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {}); },
     show: () => viewed(),
     pause: (on) => { if (on) { closeSheet(); keys.releaseAll(); } banner(); },
     menu: () => command('menu', true, null),
@@ -1987,6 +1990,7 @@ controllerRows();
 let hadController = '';
 controller.onChange = () => {
     if (hadController && !controller.name && controller.used) stand('lost');
+    if (!!hadController !== !!controller.name) layouts.controller(!!controller.name);
     hadController = controller.name;
     $('controller-name').textContent = controller.name ? `接続中：${controller.name.replace(/\(.*/, '')}。右スティックはいつもマウスを動かします。「マウス」モードでは左スティックでも動き、Aが左クリック、Bが右クリックになります。` : 'コントローラーをBluetoothでつなぎ、ボタンを1つ押すと使えます。右スティックはマウスを動かします。';
     if (controller.name && running) toast('コントローラーがつながりました');
@@ -2111,9 +2115,9 @@ $('undo-load').onclick = async () => {
 $('pause').onclick = () => pauseButton();
 $('show-keyboard').onclick = () => showKeyboard($('keyboard').hidden);
 const root = document.documentElement;
-$('full-tap').hidden = !document.fullscreenEnabled;      // no browser of the iPhone has it
+$('full-tap').onclick = () => layouts.setFull(true);
 if (!root.requestFullscreen) $('full').hidden = true;
-$('full').onclick = $('full-tap').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 $('boot').onclick = () => openSheet('disks');
 $('again').onclick = () => $('reset').onclick();
 

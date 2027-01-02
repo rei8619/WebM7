@@ -32,7 +32,7 @@ export const PAD_ACTIONS = [
     ['機能', [
         ['cmd:rewind', '巻き戻し（押す間）'], ['cmd:quicksave', 'クイックセーブ'], ['cmd:quickload', 'クイックロード'],
         ['cmd:states', 'セーブ一覧を開く'], ['cmd:fast', '早送り（押す間）'], ['cmd:speedup', '速度を上げる'], ['cmd:speeddown', '速度を下げる'], ['cmd:speednormal', '速度を1倍に戻す'], ['cmd:speed', '速度を順に切り替え'], ['cmd:rapid', '連射の入・切'], ['cmd:pause', '一時停止'], ['cmd:cheat', 'チートの入・切'],
-        ['cmd:disks', 'ディスクを開く'], ['cmd:keyboard', 'キーボードを開く・閉じる'], ['cmd:mouse', 'パッドとマウスの切り替え'],
+        ['cmd:disks', 'ディスクを開く'], ['cmd:full', '最大画面の入・切'], ['cmd:keyboard', 'キーボードを開く・閉じる'], ['cmd:mouse', 'パッドとマウスの切り替え'],
     ]],
     ['ゲーム操作', [
         ['both:Space:1', 'スペース＋トリガー1'], ['both:Enter:2', 'リターン＋トリガー2'], ['joy:1', 'トリガー1'], ['joy:2', 'トリガー2'],

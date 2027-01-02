@@ -225,7 +225,7 @@ dialog.ask .hint { color: var(--dim); font-size: 13px; }
 /* The user's own arrangement (layout.js): only the picture stays of the usual screen */
 body.deck :is(.tools, #switch, #resets, #pad, #pad-main, #pad-extra, #mouse-area, #mouse-buttons) { display: none !important; }
 body.deck #screen { position: fixed; z-index: 0; }
-body.deck #canvas { flex: none; width: min(var(--dk-w), var(--dk-h) * 1.6); height: auto; aspect-ratio: 1.6; max-width: none; max-height: none; }
+body.deck #canvas { flex: none; width: min(var(--dk-w), var(--dk-h) * var(--dk-ratio, 1.6)); height: auto; aspect-ratio: var(--dk-ratio, 1.6); max-width: none; max-height: none; }
 body.deck:not(.deck-edit) #screen:has(#start:not([hidden])) { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; }
 body.deck:not(.deck-edit):has(#start:not([hidden])) .dk-part:not([data-part=bar]), body.deck-edit #start, body.deck:has(#sheet:not([hidden])) .dk { display: none; }
 body.deck #sheet { z-index: 40; }
@@ -234,3 +234,7 @@ body.deck #sheet { z-index: 40; }
 @media (orientation: landscape) and (max-height: 600px) { body.lefty #app { grid-template-areas: "tr screen tl" "extra screen switch" "extra screen resets" "main screen pad"; } }
 @media (orientation: portrait) { body.lefty #app { grid-template-areas: "screen screen" "tr tl" "switch switch" "resets resets" "extra extra" "main pad"; } }
 @media (orientation: portrait) and (max-width: 600px) { .tools { gap: 4px; } .tools button { padding-inline: 0; font-size: 11px; letter-spacing: -.04em; white-space: nowrap; } }
+body.deck-full #canvas { object-fit: fill; }
+body.deck-full, body.deck-full #app { background: #000; }
+body.deck-full #trouble { inset: 48px 6px auto; max-height: 45%; } @media (orientation: landscape) { body.deck-full #trouble { inset: auto 140px 6px; max-height: calc(100% - 12px); } body.deck-full.lefty #trouble { left: 140px; } }
+body.deck-full #toast { bottom: auto; top: 8px; max-width: calc(100% - 120px); }

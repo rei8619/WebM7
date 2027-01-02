@@ -126,8 +126,16 @@ const emptyShape = () => ({ use: '', edits: {}, own: [] });
 export function cleanStore(s) {
     s = s && typeof s === 'object' ? s : {};
     const shape = (o) => ({ ...emptyShape(), ...(o && typeof o === 'object' ? o : {}) });
-    return { lefty: !!s.lefty, tall: shape(s.tall), wide: shape(s.wide), games: s.games && typeof s.games === 'object' ? s.games : {} };
+    return { lefty: !!s.lefty, tall: shape(s.tall), wide: shape(s.wide), games: s.games && typeof s.games === 'object' ? s.games : {},
+        full: { auto: !(s.full && s.full.auto === false), dots: !!(s.full && s.full.dots) } };
 }
+/**
+ * The picture alone, as large as it gets. `crt`: as the monitor of the real machine showed it, 4:3, its dots a
+ * little taller than wide; else the dots are square. Returns width / height.
+ */
+export const CRT = 4 / 3;
+export const ratioOf = (full, dots) => (full.dots ? dots || 1.6 : CRT);
+
 /** The arrangement `id` as it is shown now, or null for the usual screen. */
 export function resolve(store, shape, id) {
     const { edits } = store[shape], edit = edits[id] && clean(edits[id]), from = edit || TEMPLATES[shape][id];
@@ -156,6 +164,7 @@ const PLAIN = [['', '標準']];
  *   start()      the arrangement to begin with when the usual screen is to be changed
  *   game()       the name of the game now, or ''
  *   back()       put the whole keyboard away, which was shown in place of the parts
+ *   dots()       width / height of the picture in dots; wide(on): the browser's own full screen, may do nothing
  *   show(on), pause(on), menu(), load(), save(store)
  */
 export class Layouts {
@@ -168,6 +177,7 @@ export class Layouts {
         this.editing = false;
         this._parts = new Map();
         this._away = false;
+        this.full = false;          // the picture alone, for a game controller
         this._stuck = new Map();    // action -> its button
         document.body.append(this.root);
         const names = Object.fromEntries(['a', 'b', ...host.small].map((n) => [n, el('button', `dk-key dk-${n}`, '', { type: 'button' })]));
@@ -182,6 +192,9 @@ export class Layouts {
         addEventListener('orientationchange', again);
         addEventListener('blur', () => this.letGo());
         setInterval(() => this._lamps(), 150);
+        this._makeBar();
+        // Out of the browser's full screen by a gesture of the phone: the buttons come back too
+        document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; if (!on && this._wide && this.full) this.setFull(false); this._wide = on; });
         document.body.classList.toggle('lefty', this.store.lefty);
         this.update();
     }
@@ -199,19 +212,23 @@ export class Layouts {
     update() {
         if (this.editing && this.shape !== this._editShape) this.finish();
         if (!this.editing) this.id = this.wanted();
-        this.now = this._away && !this.editing ? null : resolve(this.store, this.shape, this.id);
+        const full = this.full && !this._away && !this.editing;
+        this.now = this._away && !this.editing ? null : full ? { alpha: 100, parts: [{ t: 'screen', x: 0, y: 0, w: 1, h: 1 }] } : resolve(this.store, this.shape, this.id);
+        document.body.classList.toggle('deck-full', full);
+        this.bar.hidden = this.dots.hidden = !full;
         const on = !!this.now;
         if (on === this.root.hidden) {
             this.letGo();
             this.root.hidden = !on;
             document.body.classList.toggle('deck', on);
             this.host.show(on);
-            if (!on) for (const k of ['left', 'top', 'width', 'height', '--dk-w', '--dk-h']) this.host.screen.style.removeProperty(k);
+            if (!on) for (const k of ['left', 'top', 'width', 'height', '--dk-w', '--dk-h', '--dk-ratio']) this.host.screen.style.removeProperty(k);
         }
         if (on) this.draw();
         if (this.editing) this._frames();
     }
     choose(id) {
+        if (this.full) this.setFull(false);
         this.letGo();
         if (this._away && id) this.host.back();
         this.store[this.shape].use = id;
@@ -228,6 +245,48 @@ export class Layouts {
         this.update();
     }
 
+    // ---- the picture alone
+
+    /** `auto`: a controller came, not a touch. */
+    setFull(on, auto = false) {
+        if (on === this.full) return;
+        this.letGo();
+        this.close();
+        if (on && this._away) this.host.back();
+        this.full = on;
+        if (!auto || !on) this.host.wide(on);
+        this.update();
+        if (on) this._showBar('画面を触ると、このボタンが出ます', 6000);
+    }
+    /** A game controller came or went. */
+    controller(there) {
+        if (there && !this.editing && this.store.full.auto && matchMedia('(any-pointer: coarse)').matches) this.setFull(true, true);
+        else if (!there) this.setFull(false);
+    }
+    _setFullOption(o) { this.store.full = { ...this.store.full, ...o }; this.save(); this.update(); }
+    _makeBar() {
+        const { host } = this, once = (a) => () => { host.press(a, true); host.press(a, false); this._showBar(); };
+        this.bar = el('div', 'dk-full', '', { hidden: true });
+        this.dots = tap('⋯', () => this._showBar(), 'dk-dots');
+        this.dots.hidden = true;
+        this.dots.setAttribute('aria-label', 'ボタンを出す');
+        this._barNote = el('p');
+        this._barShape = tap('', () => { this._setFullOption({ dots: !this.store.full.dots }); this._showBar(); });
+        const buttons = [tap('元の画面に戻る', () => this.setFull(false), 'dk-main'), tap('セーブ', once('cmd:quicksave')), tap('ロード', once('cmd:quickload')),
+            tap('メニュー', () => host.menu()), this._barShape];
+        if (document.fullscreenEnabled) buttons.push(tap('ブラウザも全画面', () => { host.wide(!document.fullscreenElement); this._showBar(); }));
+        this.bar.append(...buttons, this._barNote);
+        this.root.append(this.bar, this.dots);
+        document.addEventListener('pointerdown', (e) => { if (this.full && !this.bar.contains(e.target)) this._showBar(); }, true);
+    }
+    _showBar(note = '', ms = 4000) {
+        this._barNote.textContent = note;
+        this._barShape.textContent = `縦横比：${this.store.full.dots ? 'ドットのまま' : '実機（4:3）'}`;
+        this.bar.classList.add('shown');
+        clearTimeout(this._barTimer);
+        this._barTimer = setTimeout(() => this.bar.classList.remove('shown'), ms);
+    }
+
     // ---- what works
 
     letGo() {
@@ -237,6 +296,7 @@ export class Layouts {
         this.host.letGo();
     }
     _lamps() {
+        if (this.full && this.now && this.store.full.dots && this._ratio !== ratioOf(this.store.full, this.host.dots())) this.draw();      // the game changed the mode of the screen
         if (!this.now || !this.host.lit) return;
         for (const b of this.root.querySelectorAll('[data-lock]')) b.classList.toggle('on', !!this.host.lit(b.dataset.lock));
     }
@@ -292,6 +352,8 @@ export class Layouts {
     }
     _screen(p) {
         const [W, H] = this.size, r = this.root.getBoundingClientRect(), s = this.host.screen.style;
+        this._ratio = document.body.classList.contains('deck-full') ? ratioOf(this.store.full, this.host.dots()) : 1.6;
+        s.setProperty('--dk-ratio', this._ratio);
         for (const [k, v] of [['left', r.left + p.x * W], ['top', r.top + p.y * H], ['width', p.w * W], ['height', p.h * H], ['--dk-w', p.w * W], ['--dk-h', p.h * H]]) s.setProperty(k, `${v}px`);
     }
     draw() {
@@ -388,13 +450,18 @@ export class Layouts {
         const game = host.game() ? '選んだ配置は、ゲームごとに覚えます。' : '';
         const top = el('div', 'dk-choices');
         top.append(swap, tap('✎\uFE0E 配置を変える', () => { this.close(); this.edit(); }, 'dk-main'));
+        const { full } = this.store, max = el('div', 'dk-choices'), set = (text, on, o) => { const b = tap(text, () => { this._setFullOption(o); this.open(); }); b.setAttribute('aria-pressed', on); return b; };
+        max.append(tap('⛶\uFE0E 画面を最大にする', () => this.setFull(true), 'dk-main'), set(`コントローラーをつないだら自動で最大：${full.auto ? '入' : '切'}`, full.auto, { auto: !full.auto }),
+            set('実機のモニターの形（4:3）', !full.dots, { dots: false }), set('ドットのままの形', full.dots, { dots: true }));
         this._sheet('配置', top, el('h3', '', 'いつもの画面'), usual, el('h3', '', '部品を自由に置ける画面'), list,
+            el('h3', '', 'ゲーム画面だけを最大に（コントローラー向き）'), max,
             el('p', '', `「配置を変える」で、部品を動かす、大きさを変える、出す・隠すができます。${game}縦と横は別々に覚えます。`));
     }
 
     // ---- to change one
 
     edit() {
+        if (this.full) this.setFull(false);
         if (this._away) this.host.back();
         if (!this.wanted()) this.choose(this.host.start());
         this.letGo();

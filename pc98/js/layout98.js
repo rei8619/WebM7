@@ -11,7 +11,7 @@ const MORE = [
 ];
 const PAGE = [['cmd:menu', 'メニュー'], ['cmd:reset', 'リセット']];      // functions that the pads do not have
 const SHORT = {
-    'cmd:rewind': '巻き戻し', 'cmd:fast': '早送り', 'cmd:quicksave': 'セーブ', 'cmd:quickload': 'ロード', 'cmd:states': 'セーブ一覧', 'cmd:disks': 'ディスク', 'cmd:keyboard': 'キーボード', 'cmd:rapid': '連射', 'cmd:cheat': 'チート',
+    'cmd:full': '最大画面', 'cmd:rewind': '巻き戻し', 'cmd:fast': '早送り', 'cmd:quicksave': 'セーブ', 'cmd:quickload': 'ロード', 'cmd:states': 'セーブ一覧', 'cmd:disks': 'ディスク', 'cmd:keyboard': 'キーボード', 'cmd:rapid': '連射', 'cmd:cheat': 'チート',
     'cmd:mouse': 'パッド⇄マウス', 'cmd:speedup': '速度＋', 'cmd:speeddown': '速度－', 'cmd:speednormal': '速度1倍', 'cmd:speed': '速度',
     'mouse:1': '左クリック', 'mouse:2': '右クリック', 'both:Space:1': 'スペース＋\nトリガー1', 'both:Enter:2': 'リターン＋\nトリガー2',
     'key:PageUp': 'ROLL\nUP', 'key:PageDown': 'ROLL\nDOWN', 'key:Home': 'HOME\nCLR',

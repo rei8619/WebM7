@@ -432,13 +432,14 @@
             <button id="mobilePauseBtn" title="Pause/Resume">Pause</button>
             <select id="mobileSpeed" title="動作速度" aria-label="動作速度"></select>
             <button id="mobileResetBtn" title="Reset">Reset</button>
-            <button type="button" class="land-only" id="landFullBtn" title="ブラウザのメニューを隠して全画面にする" hidden>全画面</button>
+            <button type="button" class="land-only" id="landFullBtn" title="ボタンを消して、ゲーム画面を最大にする">最大画面</button>
         </div>
         <!-- パッドとキーボードの切り替え: どちらを出しても位置が動かないよう、両方の上に置く -->
         <div id="inputSwitch" role="group" aria-label="画面の入力">
             <button type="button" id="mobilePadBtn" title="画面のゲームパッドを出す / 隠す">&#127918; パッド</button>
             <button type="button" id="mobileKbdBtn" title="画面のキーボードを出す / 隠す">&#9000; キーボード</button>
             <button type="button" id="tallViewBtn" title="画面とボタンの配置を選ぶ・変える">配置</button>
+            <button type="button" id="tallFullBtn" title="ボタンを消して、ゲーム画面を最大にする">最大</button>
         </div>
         <!-- Virtual Keyboard: below the screen. Whether it shows depends on the
              input device, the screen size and the user's setting. -->
@@ -6231,6 +6232,7 @@ function padCommand(name, on, source) {
         say(`動作速度 ${fm7.speed}倍${end}`, 1500);
     }
     else if (name === 'rapid') toggleRapid();
+    else if (name === 'full') layouts.setFull(!layouts.full);
     else if (name === 'cheat') cheatPanel.toggle();
     else if (name === 'pause') pauseBtn.click();
     else if (name === 'states') {
@@ -6443,6 +6445,7 @@ function toggleRapid() {
     };
     controller.onChange = () => {
         showStatus();
+        layouts.controller(!!controller.name);
         // 電池切れなどで操作できないまま進まないように止める
         if (!controller.name && emuState === 'running') {
             if (fm7._running) pauseBtn.click(); else setEmuState('paused');
@@ -6536,7 +6539,6 @@ let showTouchPad;
     const NAMES = { side: '標準', big: '大きく', picture: '画面だけ', page: '今までのページ' };
     const PREF = 'webm7.ui.layouts';
     const byId = (id) => document.getElementById(id);
-    const fullBtn = byId('landFullBtn');
     const keyboard = fm7.keyboard;
     const stored = localStorage.getItem('webm7.ui.view');
     let view = stored in NAMES ? stored : 'side', decked = false;
@@ -6647,6 +6649,8 @@ let showTouchPad;
         views: Object.entries(NAMES), view: () => view, setView,
         start: () => 'pad',
         back: () => { if (!softKbd.hidden) { byId('mobileKbdBtn').click(); layouts.setAway(false); } },
+        dots: () => 1.6,
+        wide: (on) => { if (_fsEnabled && on !== !!_getFullscreenElement()) (on ? _requestFullscreen(document.documentElement) : _exitFullscreen())?.catch?.(() => {}); },
         show: (on) => { decked = on; apply(); },
         pause: () => {},        // body.deck-edit の間は止まる（menuOpen）
         menu: () => byId('mobileMenuBtn').click(),
@@ -6659,11 +6663,7 @@ let showTouchPad;
     for (const id of ['viewBtn', 'tallViewBtn']) byId(id).addEventListener('click', () => layouts.open());
     byId('viewOpen').addEventListener('click', () => { byId('padClose').click(); layouts.open(); });
     byId('deckPower').addEventListener('click', () => byId('mobilePowerToggle').click());
-    // iPhone のブラウザーのように、ページから全画面にできないものでは出さない
-    fullBtn.hidden = !_fsEnabled;
-    fullBtn.addEventListener('click', () => {
-        (_getFullscreenElement() ? _exitFullscreen() : _requestFullscreen(document.documentElement))?.catch?.(() => {});
-    });
+    for (const id of ['landFullBtn', 'tallFullBtn']) byId(id).addEventListener('click', () => layouts.setFull(true));
 }
 
 // Disk eject

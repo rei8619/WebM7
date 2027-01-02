@@ -13,7 +13,7 @@ const MORE = [
 // Functions of the page that the pads do not have
 const PAGE = [['cmd:disk', 'ディスク'], ['cmd:settings', '設定'], ['cmd:cheats', 'チートの画面'], ['cmd:keyboard', 'キーボード'], ['cmd:reset', 'リセット'], ['mouse:1', 'マウス左ボタン'], ['mouse:2', 'マウス右ボタン']];
 const SHORT = {
-    'cmd:rewind': '巻き戻し', 'cmd:fast': '早送り', 'cmd:quicksave': 'セーブ', 'cmd:quickload': 'ロード', 'cmd:states': 'セーブ一覧', 'cmd:rapid': '連射', 'cmd:cheat': 'チート', 'cmd:break': 'BREAK',
+    'cmd:full': '最大画面', 'cmd:rewind': '巻き戻し', 'cmd:fast': '早送り', 'cmd:quicksave': 'セーブ', 'cmd:quickload': 'ロード', 'cmd:states': 'セーブ一覧', 'cmd:rapid': '連射', 'cmd:cheat': 'チート', 'cmd:break': 'BREAK',
     'cmd:speedup': '速度＋', 'cmd:speeddown': '速度－', 'cmd:speed1': '速度1倍', 'cmd:speed': '速度', 'mouse:1': '左クリック', 'mouse:2': '右クリック',
     'both:Space:1': 'スペース＋\nトリガー1', 'both:Enter:2': 'リターン＋\nトリガー2', 'key:NonConvert': 'スペース1', 'key:Convert': 'スペース2', 'key:ShiftLeft': 'SHIFT',
 };

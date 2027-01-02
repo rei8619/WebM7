@@ -2,7 +2,7 @@
 // Run: node test/layout.test.mjs
 import { readFileSync } from 'fs';
 import assert from 'assert/strict';
-import { PARTS, TEMPLATES, clean, cleanStore, columns, inside, mirror, others, overlaps, place, resolve, toward, usable } from '../core/layout.js';
+import { PARTS, TEMPLATES, clean, cleanStore, columns, inside, mirror, others, overlaps, place, ratioOf, resolve, toward, usable } from '../core/layout.js';
 import { LAYOUT98 } from '../pc98/js/layout98.js';
 import { KEY } from '../pc98/js/keys.js';
 import { LAYOUT_FM } from '../core/layout_fm.js';
@@ -49,4 +49,8 @@ assert.equal(resolve(store, 'wide', 'pad').parts.find((p) => p.t === 'pad').x, 0
 store.lefty = false;
 assert.equal(resolve(store, 'wide', 'pad').parts.find((p) => p.t === 'pad').x, 0.8);
 assert.equal(resolve(store, 'wide', 'gone'), null);
+assert.deepEqual(cleanStore({}).full, { auto: true, dots: false });
+assert.deepEqual(cleanStore({ full: { auto: false, dots: true } }).full, { auto: false, dots: true });
+assert.equal(ratioOf({ dots: false }, 1.6), 4 / 3);
+assert.equal(ratioOf({ dots: true }, 640 / 480), 640 / 480);
 console.log('layout: ok');
