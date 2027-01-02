@@ -380,6 +380,8 @@ void w98pal_loading(void);
 void w98pal_loaded(void);
 void w98pal_want(int want);
 API void w98_colours(int want) { w98pal_want(want); }
+int w98pal_found(void);
+API int w98_colours_found(void) { return w98pal_found(); }
 /* Games of 200 lines leave every other line of the screen empty. light: how bright those are, 0 to 255 (255 = as the line above). */
 API void w98_lines(int light) {
 	np2cfg.skipline = light > 0;

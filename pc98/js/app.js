@@ -3,7 +3,7 @@ import { Machine, Rewind, STATE_VERSION, hddsOf } from './machine.js';
 import { Sound, identifyRoms } from './audio.js';
 import { Keys, KEY, softKeyboard } from './keys.js';
 import { PadOutput, PAD_ACTIONS, RAPID, canRapid, PAD_DIRECTIONS, actionLabel, wireTouchPad, holdButton, TOUCH_BUTTONS, TOUCH_DEFAULTS, Controller, CONTROLLER_BUTTONS, CONTROLLER_DEFAULTS } from './pads.js';
-import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, bootSum, settingsForState, partsChanged } from './config.js';
+import { BOARDS, CPUS, CLOCKS, CLOCK_MIN, CLOCK_MAX, PRESETS, MACHINE_DEFAULTS, coreFor, configOf, needsKai, isIa32, openingFor, openingOf, isEight, bootSum, settingsForState, partsChanged } from './config.js';
 import { SOURCES, MIX_DEFAULTS, fieldsOf, valueOf } from './soundset.js';
 import { takeCds } from './cd.js';
 import { BIG, readerOf } from './bigfile.js';
@@ -34,7 +34,7 @@ let frozen = false;          // a backup was put back: nothing may write over it
 const saveSettings = () => { if (frozen) return; try { localStorage.setItem('web98.settings', JSON.stringify(settings)); } catch { /* full or private */ } };
 
 /** Of the page; the same number as in sw.js */
-const VERSION = 49;
+const VERSION = 50;
 
 // ---- messages
 
@@ -214,6 +214,7 @@ async function bootNow(help) {
     if (loadedOther) loadedOther.frames = 0;
     await findGame();
     await cdBios();
+    if (game && options.colours === undefined && isEight(game.title)) setOptions({ colours: 1 });
     const m = await machineFor(configOf(options, await filesInDrives())), other = playedBefore !== stateGame(game);
     played = undefined;
     const bad = (kind, i, e) => { settings.drives[kind][i] = null; failed('ディスクを入れられませんでした', e); }, kinds = ['hdd', 'cd', 'fdd'];
@@ -322,6 +323,11 @@ function lookForTrouble() {
     if (trouble || looks > 180 || ++sinceLook < 60) return;
     sinceLook = 0;
     looks++;
+    if (!options.colours && machine.wantsEight) {
+        trouble = 'eight';
+        showTrouble('8色用のゲームが、16色の設定で動いています。色が違う時や、色の変化が出ない時は、8色で最初から起動してください。', [['8色で起動', { colours: 1 }]]).catch((e) => console.error(e));
+        return;
+    }
     const rows = machine.text(), hit = TROUBLE.find(([, re]) => rows.some((r) => re.test(r)));
     if (!hit) return;
     trouble = hit[0];
@@ -1118,6 +1124,7 @@ async function loadState(key, label, own = !!settings.stateOwn, why = '') {
         else if (done.back.length) toast(`${said}。${done.back.join('・')}は、替えると続きが動かないので、セーブした時のままです`, 5000);
         else if (done.other) toast(`${said}（今の設定）。止まったら「セーブ」の「セーブした時の設定でロードし直す」へ`, 5000);
         else toast(said);
+        noTrouble();
         setPaused(false);
         play();
         if (settings.standAfter) stand('ready');
@@ -1922,7 +1929,7 @@ $('memory').onchange = () => again({ memory: +$('memory').value });
 $('board').onchange = () => again({ board: +$('board').value });
 $('real-bios').onchange = () => again({ realBios: $('real-bios').checked });
 $('sound-rom').onchange = () => again({ soundRom: $('sound-rom').checked });
-$('colours').onchange = () => again({ colours: +$('colours').value || undefined });
+$('colours').onchange = () => again({ colours: +$('colours').value });
 $('gdc').onchange = () => again({ gdc: +$('gdc').value });
 $('setup-clear').onclick = () => again({ dip: undefined, msw: undefined });
 $('game-reset').onclick = () => {

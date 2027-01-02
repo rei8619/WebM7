@@ -126,6 +126,9 @@ void w98pal_loaded(void) {
 	w98pal_to8();
 }
 
+/* A game for 8 colours was found on a machine with the 16 turned on */
+int w98pal_found(void) { return (s_palwant == 0) && s_palauto; }
+
 /* Once a frame */
 void w98pal_frame(void) {
 	if (!s_palwait || --s_palwait) return;

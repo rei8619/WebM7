@@ -158,6 +158,8 @@ export class Machine {
     setClean(on) { this.mod._w98_clean(on ? 1 : 0); }
     /** 0 = find out by what the game writes, 1 = always 8 colours, 2 = as the game says. No part of a state. */
     setColours(want) { this.mod._w98_colours(want); }
+    /** A game for 8 colours runs on a machine that has the 16 turned on: BASIC in the ROM then loses some of its changes. */
+    get wantsEight() { return !!this.mod._w98_colours_found(); }
     /** How bright the lines are that games of 200 lines leave out: 255 = filled, 0 = black. No part of a state either. */
     setLines(light) { this.mod._w98_lines(light); }
     reset(opening = null) {

@@ -139,11 +139,14 @@ export function settingsForState(saved, from, now, files) {
         // The system in the memory knows the addresses in its BIOS: with another one it jumps to nowhere
         const bios = (old.realBios === false) !== (options.realBios === false);
         if (bios) options.realBios = old.realBios;
+        // BASIC in the memory goes on the way it found SW1-8
+        const colours = !!(from.DIPswtch[0] & 0x80) !== (options.colours === 1);
+        if (colours) options.colours = from.DIPswtch[0] & 0x80 ? 1 : undefined;
         const setup = { ...configOf(options, files) };
         if (setup.core !== from.core) continue;
         Object.assign(setup, clockOn(from.clk_base, options.mhz));
         if (from.core === 'np2' && setup.clk_mult > 32) continue;
-        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label).concat(less ? 'メモリ' : [], bios ? 'BIOS' : []) };
+        return { options, setup, back: set.filter(([key]) => options[key] !== now[key]).map(([, label]) => label).concat(less ? 'メモリ' : [], bios ? 'BIOS' : [], colours ? '色の数' : []) };
     }
     return { options: old, setup: from, back: ['本体'] };
 }
@@ -165,6 +168,9 @@ export function partsChanged(from, to) {
 /** Games whose first tune ends early on a fast machine, and how long it lasts in seconds. */
 const OPENINGS = [{ seconds: 4.9, title: /メルヘン[・\s]*(ヴェ|ベ|ヴ)ー?ル|m[aä]rchen[\s_-]*ve[ir]l/i, boot: 0xb4e50799 }];      // boot: crc32 of the first sector
 export const openingFor = (title, boot) => (OPENINGS.find((o) => (title && o.title.test(title.normalize('NFKC'))) || o.boot === boot) || { seconds: 0 }).seconds;
+/** Games in BASIC for 8 colours. With SW1-8 on, a ROM of a later machine takes their COLOR for the 16 and loses it. */
+const EIGHT = /ザース|(^|[^a-z])zarth([^a-z]|$)/i;
+export const isEight = (title) => EIGHT.test((title || '').normalize('NFKC'));
 /** What Machine.reset() takes: the CPU goes as slow as an early machine for this time. */
 export function openingOf(s, known) {
     const seconds = s.opening === 'auto' || s.opening === undefined ? known : s.opening;
